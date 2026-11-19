@@ -119,7 +119,7 @@ class C45Classifier:
     """
 
     def __init__(self, max_depth=None, min_samples_split=2, min_samples_leaf=1,
-                 ccp_alpha=0.0, class_weight=None, laplace_smoothing=True,
+                 ccp_alpha=0.0, class_weight=None, laplace_smoothing=False,
                  categorical_features=None):
         self.max_depth = max_depth
         self.min_samples_split = min_samples_split
