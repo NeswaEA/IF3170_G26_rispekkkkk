@@ -119,11 +119,14 @@ class C45Classifier:
     """
 
     def __init__(self, max_depth=None, min_samples_split=2, min_samples_leaf=1,
-                 ccp_alpha=0.0, categorical_features=None):
+                 ccp_alpha=0.0, class_weight=None, laplace_smoothing=True,
+                 categorical_features=None):
         self.max_depth = max_depth
         self.min_samples_split = min_samples_split
         self.min_samples_leaf = min_samples_leaf
         self.ccp_alpha = ccp_alpha
+        self.class_weight = class_weight
+        self.laplace_smoothing = laplace_smoothing
         self.categorical_features = categorical_features
         self.tree_ = None
         self.classes_ = None
@@ -166,8 +169,24 @@ class C45Classifier:
             for idx in self.categorical_features:
                 self._cat_mask[idx] = True
 
-        # Berat awal: setiap instance punya weight = 1.0
-        weights = np.ones(len(y), dtype=float)
+        # Inisialisasi bobot instance (mendukung class_weight untuk imbalanced & cost-sensitive)
+        if self.class_weight is None:
+            weights = np.ones(len(y), dtype=float)
+        elif self.class_weight == 'balanced':
+            weights = np.ones(len(y), dtype=float)
+            n_samples = len(y)
+            n_classes = len(self.classes_)
+            for cls in self.classes_:
+                cls_count = np.sum(y == cls)
+                if cls_count > 0:
+                    cls_weight = n_samples / (n_classes * cls_count)
+                    weights[y == cls] = cls_weight
+        elif isinstance(self.class_weight, dict):
+            weights = np.ones(len(y), dtype=float)
+            for cls, w in self.class_weight.items():
+                weights[y == cls] = float(w)
+        else:
+            weights = np.ones(len(y), dtype=float)
 
         # Bangun pohon secara rekursif
         self.tree_ = self._build_tree(X, y, weights, depth=0)
@@ -675,12 +694,16 @@ class C45Classifier:
         """Prediksi probabilitas satu instance dengan fractional routing."""
         if isinstance(node, _LeafNode):
             total = sum(node.counts.values())
-            if total == 0:
-                return {cls: weight / len(self.classes_) for cls in self.classes_}
-            result = {}
-            for cls in self.classes_:
-                result[cls] = weight * (node.counts.get(cls, 0) / total)
-            return result
+            n_classes = len(self.classes_)
+            if self.laplace_smoothing:
+                # Laplace correction (m=1 per class): P = (count + 1) / (total + K)
+                denom = total + n_classes
+                return {cls: weight * ((node.counts.get(cls, 0.0) + 1.0) / denom)
+                        for cls in self.classes_}
+            else:
+                if total == 0:
+                    return {cls: weight / n_classes for cls in self.classes_}
+                return {cls: weight * (node.counts.get(cls, 0.0) / total) for cls in self.classes_}
 
         feat_val = x[node.feature]
         is_missing = (feat_val is None or
@@ -888,6 +911,8 @@ class C45Classifier:
             'min_samples_split': self.min_samples_split,
             'min_samples_leaf': self.min_samples_leaf,
             'ccp_alpha': self.ccp_alpha,
+            'class_weight': self.class_weight,
+            'laplace_smoothing': self.laplace_smoothing,
             'categorical_features': self.categorical_features,
         }
 

@@ -24,16 +24,60 @@ NUM_COLS = ['num_adults', 'num_children', 'weekend_nights', 'weekday_nights', 'd
             'prior_completed_bookings', 'nightly_rate_idr', 'special_requests']
 FEATURES = NUM_COLS + BIN_COLS + CAT_COLS
 
+ENGINEERED_COLS = [
+    'total_nights', 'total_guests', 'is_alone', 'has_children',
+    'total_prior_bookings', 'cancellation_ratio', 'special_requests_isna',
+    'lead_time_per_night'
+]
+ALL_FEATURES = FEATURES + ENGINEERED_COLS
+
+
+def engineer_features(df):
+    """
+    Turunkan fitur interaksi dan domain untuk memperkaya representasi data
+    dan mengatasi keterbatasan axis-aligned split pada Decision Tree:
+      - total_nights: total malam menginap (weekend + weekday)
+      - total_guests: total tamu (dewasa + anak)
+      - is_alone: tamu solo (1 tamu)
+      - has_children: tamu membawa anak (> 0)
+      - total_prior_bookings: total riwayat pemesanan masa lalu
+      - cancellation_ratio: rasio pembatalan riwayat pemesanan
+      - special_requests_isna: indikator ketiadaan data special_requests
+      - lead_time_per_night: rasio waktu pemesanan sebelum kedatangan per malam menginap
+    """
+    df = df.copy()
+    w_night = df['weekend_nights'].fillna(0)
+    d_night = df['weekday_nights'].fillna(0)
+    df['total_nights'] = w_night + d_night
+
+    adults = df['num_adults'].fillna(2)
+    children = df['num_children'].fillna(0)
+    df['total_guests'] = adults + children
+    df['is_alone'] = (df['total_guests'] == 1).astype(int)
+    df['has_children'] = (children > 0).astype(int)
+
+    p_canc = df['prior_cancellations'].fillna(0)
+    p_comp = df['prior_completed_bookings'].fillna(0)
+    df['total_prior_bookings'] = p_canc + p_comp
+    df['cancellation_ratio'] = p_canc / (df['total_prior_bookings'] + 1)
+
+    df['special_requests_isna'] = df['special_requests'].isna().astype(int)
+    lead = df['days_before_arrival'].fillna(58)
+    df['lead_time_per_night'] = lead / (df['total_nights'] + 1)
+
+    return df
+
 
 def remove_duplicates(df):
     """Hapus baris yang fitur dan targetnya identik (kolom id diabaikan). Hanya untuk data train."""
     return df.drop_duplicates(subset=FEATURES + [TARGET]).reset_index(drop=True)
 
 
-def split_xy(df):
+def split_xy(df, with_engineered=False):
     """Pisahkan fitur dan target. Untuk test.csv (tanpa target), y bernilai None."""
     y = df[TARGET].to_numpy() if TARGET in df else None
-    return df[FEATURES].copy(), y
+    cols = ALL_FEATURES if with_engineered else FEATURES
+    return df[cols].copy(), y
 
 
 class ClipUpper(OneToOneFeatureMixin, BaseEstimator, TransformerMixin):
