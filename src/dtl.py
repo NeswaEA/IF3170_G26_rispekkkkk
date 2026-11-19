@@ -744,11 +744,11 @@ class C45Classifier:
             return pickle.load(f)
 
     # ------------------------------------------------------------------
-    #  VISUALISASI (representasi teks)
+    #  VISUALISASI (representasi teks dan grafik)
     # ------------------------------------------------------------------
 
     def print_tree(self, max_depth=None):
-        """Cetak pohon keputusan dalam format teks."""
+        """Cetak pohon keputusan dalam format teks hierarkis di terminal/stdout."""
         self._print_node(self.tree_, indent=0, max_depth=max_depth)
 
     def _print_node(self, node, indent, max_depth):
@@ -768,6 +768,115 @@ class C45Classifier:
             else:
                 print(f"{prefix}[{fname} == {key}]  (n={node.child_weights.get(key, 0):.1f})")
             self._print_node(child, indent + 1, max_depth)
+
+    def plot_tree(self, max_depth=3, figsize=(16, 9), save_path=None):
+        """
+        Visualisasikan gambar diagram percabangan pohon keputusan menggunakan Matplotlib.
+        Memenuhi spesifikasi Bonus 2 DTL (parameter top-N percabangan).
+
+        Parameters
+        ----------
+        max_depth : int, default=3
+            Jumlah kedalaman (top-N) percabangan yang ditampilkan pada gambar.
+        figsize : tuple, default=(16, 9)
+            Ukuran figur diagram.
+        save_path : str or Path, optional
+            Path berkas gambar tujuan (misal 'output/figures/dtl_tree.png').
+
+        Returns
+        -------
+        fig : matplotlib.figure.Figure
+        """
+        import matplotlib.pyplot as plt
+        from pathlib import Path
+
+        if self.tree_ is None:
+            raise ValueError("Model belum di-fit!")
+
+        fig, ax = plt.subplots(figsize=figsize)
+        ax.axis('off')
+
+        def _get_width(node, d):
+            if isinstance(node, _LeafNode) or d >= max_depth:
+                return 1
+            w = sum(_get_width(child, d + 1) for child in node.children.values())
+            return max(w, 1)
+
+        def _draw(node, d, x_left, x_right, y, parent_pt=None, edge_label=None):
+            x = (x_left + x_right) / 2.0
+            
+            # Hubungkan garis dari parent ke child
+            if parent_pt is not None:
+                px, py = parent_pt
+                ax.plot([px, x], [py, y], color='#607D8B', lw=1.5, zorder=1)
+                if edge_label is not None:
+                    mid_x = (px + x) / 2.0
+                    mid_y = (py + y) / 2.0
+                    ax.text(mid_x, mid_y, str(edge_label),
+                            fontsize=8, ha='center', va='center',
+                            bbox=dict(boxstyle='round,pad=0.25', facecolor='white', edgecolor='#CFD8DC', lw=0.8),
+                            zorder=3)
+
+            is_leaf = isinstance(node, _LeafNode)
+            reached_depth = (d >= max_depth)
+
+            if is_leaf or reached_depth:
+                if is_leaf:
+                    label = node.label
+                    cls_name = "Not Canceled" if label == 0 else "Canceled"
+                    fc = '#E8F5E9' if label == 0 else '#FFEBEE'
+                    ec = '#2E7D32' if label == 0 else '#C62828'
+                    text = f"Daun: {cls_name} ({label})\nn = {node.n_samples:.0f}"
+                else:
+                    maj = node.default_label
+                    cls_name = "Not Canceled" if maj == 0 else "Canceled"
+                    fc = '#FFF9C4'
+                    ec = '#FBC02D'
+                    text = f"Subtree [depth > {max_depth}]\nMayoritas: {cls_name} ({maj})\nn = {node.n_samples:.0f}"
+
+                ax.text(x, y, text, fontsize=9, ha='center', va='center',
+                        bbox=dict(boxstyle='round,pad=0.4', facecolor=fc, edgecolor=ec, lw=1.5),
+                        zorder=2)
+                return
+
+            fname = self.feature_names_[node.feature] if self.feature_names_ else f"X[{node.feature}]"
+            fc = '#E1F5FE'
+            ec = '#0288D1'
+            text = f"[{fname}]\nn = {node.n_samples:.0f}"
+            ax.text(x, y, text, fontsize=9, fontweight='bold', ha='center', va='center',
+                    bbox=dict(boxstyle='square,pad=0.5', facecolor=fc, edgecolor=ec, lw=1.5),
+                    zorder=2)
+
+            children_keys = list(node.children.keys())
+            widths = [_get_width(node.children[k], d + 1) for k in children_keys]
+            sum_w = sum(widths)
+            curr_left = x_left
+            y_next = y - (1.0 / (max_depth + 1))
+
+            for k, w in zip(children_keys, widths):
+                span = (x_right - x_left) * (w / sum_w)
+                child_right = curr_left + span
+                
+                if node.is_numeric:
+                    branch_str = f"{k} {node.threshold:.1f}"
+                else:
+                    branch_str = f"== {k}"
+                
+                _draw(node.children[k], d + 1, curr_left, child_right, y_next,
+                      parent_pt=(x, y), edge_label=branch_str)
+                curr_left = child_right
+
+        _draw(self.tree_, 0, 0.02, 0.98, 0.95)
+        ax.set_title(f"Visualisasi Percabangan Pohon Keputusan C4.5 (Top-{max_depth} Levels)",
+                     fontsize=13, fontweight='bold', pad=15)
+
+        fig.tight_layout()
+        if save_path:
+            p = Path(save_path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(p, dpi=150, bbox_inches='tight')
+
+        return fig
 
     # ------------------------------------------------------------------
     #  GET PARAMS (kompatibilitas)
