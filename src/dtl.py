@@ -173,8 +173,8 @@ class C45Classifier:
         self.tree_ = self._build_tree(X, y, weights, depth=0)
 
         # Post-pruning jika ccp_alpha > 0
-        if self.ccp_alpha > 0:
-            self._prune(self.tree_)
+        if self.ccp_alpha > 0 and self.tree_ is not None:
+            self.tree_, _ = self._prune(self.tree_)
 
         return self
 
@@ -543,14 +543,16 @@ class C45Classifier:
     # ------------------------------------------------------------------
 
     def _prune(self, node):
-        """Reduced Error Pruning style with ccp_alpha."""
+        """Minimal cost-complexity pruning with ccp_alpha. Returns (pruned_node, cost)."""
         if isinstance(node, _LeafNode):
-            return self._leaf_cost(node)
+            return node, self._leaf_cost(node)
 
         # Prune children first
         subtree_cost = 0.0
-        for key in node.children:
-            subtree_cost += self._prune(node.children[key])
+        for key in list(node.children.keys()):
+            pruned_child, child_cost = self._prune(node.children[key])
+            node.children[key] = pruned_child
+            subtree_cost += child_cost
 
         # Cost of replacing this subtree with a leaf
         leaf_cost = self._leaf_cost(node)
@@ -558,7 +560,7 @@ class C45Classifier:
         # Effective alpha
         n_leaves = self._count_leaves(node)
         if n_leaves <= 1:
-            return subtree_cost
+            return node, subtree_cost
 
         alpha_eff = (leaf_cost - subtree_cost) / (n_leaves - 1)
 
@@ -566,12 +568,9 @@ class C45Classifier:
             # Replace subtree with leaf
             majority = max(node.counts, key=node.counts.get)
             new_leaf = _LeafNode(majority, node.counts, node.n_samples)
-            # Mutate in place: replace node's type
-            node.__class__ = _LeafNode
-            node.__init__(majority, node.counts, node.n_samples)
-            return leaf_cost
+            return new_leaf, leaf_cost
 
-        return subtree_cost
+        return node, subtree_cost
 
     def _leaf_cost(self, node):
         """Misclassification cost of a leaf (weighted)."""
