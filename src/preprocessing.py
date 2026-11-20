@@ -1,14 +1,3 @@
-"""Pipeline preprocessing data pemesanan penginapan.
-
-Alasan tiap langkah ada di tabel Ringkasan Keputusan pada main.ipynb.
-Semua statistik dipelajari dari train lewat fit(), lalu dipakai untuk validation dan test lewat transform().
-
-    X_train, y_train = split_xy(train_set)
-    preprocessor = build_preprocessor().fit(X_train)
-    X_val_prep = preprocessor.transform(X_val)   # np.ndarray float, tanpa NaN
-
-DTL memakai X dari split_xy() langsung, tanpa imputasi dan encoding.
-"""
 import numpy as np
 from sklearn.base import BaseEstimator, OneToOneFeatureMixin, TransformerMixin
 from sklearn.compose import ColumnTransformer
@@ -26,19 +15,28 @@ FEATURES = NUM_COLS + BIN_COLS + CAT_COLS
 
 
 def remove_duplicates(df):
-    """Hapus baris yang fitur dan targetnya identik (kolom id diabaikan). Hanya untuk data train."""
     return df.drop_duplicates(subset=FEATURES + [TARGET]).reset_index(drop=True)
 
 
 def split_xy(df):
-    """Pisahkan fitur dan target. Untuk test.csv (tanpa target), y bernilai None."""
     y = df[TARGET].to_numpy() if TARGET in df else None
     return df[FEATURES].copy(), y
 
 
-class ClipUpper(OneToOneFeatureMixin, BaseEstimator, TransformerMixin):
-    """Potong nilai di atas batas: angka tetap (value) atau kuantil train (q)."""
+def resample(X, y, method='over', seed=42):
+    assert method in ('over', 'under'), f'method tidak dikenal: {method}'
+    y = np.asarray(y)
+    rng = np.random.default_rng(seed)
+    classes, counts = np.unique(y, return_counts=True)
+    target = counts.max() if method == 'over' else counts.min()
+    idx = np.concatenate([rng.choice(np.flatnonzero(y == c), target, replace=method == 'over' and n < target)
+                          for c, n in zip(classes, counts)])
+    rng.shuffle(idx)
+    X_res = X.iloc[idx].reset_index(drop=True) if hasattr(X, 'iloc') else np.asarray(X)[idx]
+    return X_res, y[idx]
 
+
+class ClipUpper(OneToOneFeatureMixin, BaseEstimator, TransformerMixin):
     def __init__(self, value=None, q=None):
         self.value = value
         self.q = q
@@ -55,7 +53,6 @@ class ClipUpper(OneToOneFeatureMixin, BaseEstimator, TransformerMixin):
 
 
 def build_preprocessor():
-    """Pipeline untuk model yang butuh input numerik lengkap (KNN, Logistic Regression, SVM)."""
     plain_num = [c for c in NUM_COLS if c not in ('num_children', 'nightly_rate_idr')]
     return ColumnTransformer([
         ('num', make_pipeline(SimpleImputer(strategy='median'), StandardScaler()), plain_num),
@@ -63,7 +60,6 @@ def build_preprocessor():
          ['num_children']),
         ('rate', make_pipeline(SimpleImputer(strategy='median'), ClipUpper(q=0.99), StandardScaler()),
          ['nightly_rate_idr']),
-        # kekosongan special_requests berasosiasi dengan pembatalan, jadi disimpan sebagai kolom 0/1
         ('requests_missing', MissingIndicator(features='all'), ['special_requests']),
         ('bin', SimpleImputer(strategy='most_frequent'), BIN_COLS),
         ('cat', make_pipeline(SimpleImputer(strategy='most_frequent'),
