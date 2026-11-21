@@ -10,7 +10,6 @@ import numpy as np
 # [3] H. Zou & T. Hastie, "Regularization and Variable Selection via the Elastic Net", JRSS-B 67(2), 2005.
 
 
-# sigmoid, z >= 0 sama z < 0 dipisah biar exp-nya ga overflow
 def _sigmoid(z):
     out = np.empty_like(z, dtype=float)
     pos = z >= 0
@@ -21,7 +20,7 @@ def _sigmoid(z):
 
 
 class LogisticRegression:
-    # batch_size=1 -> update per satu data, None -> full batch
+    # batch_size: 1 = stochastic, None = full batch
     def __init__(self, penalty=None, lam=0.01, l1_ratio=0.5, lr=0.01, epochs=20, batch_size=1,
                  tol=None, record_history=False, random_state=42):
         assert penalty in (None, 'l1', 'l2', 'elasticnet'), f'penalty tidak dikenal: {penalty}'
@@ -36,11 +35,11 @@ class LogisticRegression:
         self.record_history = record_history
         self.random_state = random_state
 
-    # porsi L1 di penalti (l2 = 0, l1 = 1, elasticnet = l1_ratio) [3]
+    # porsi L1 di penalti [3]
     def _rho(self):
         return {'l1': 1.0, 'l2': 0.0, 'elasticnet': self.l1_ratio}[self.penalty]
 
-    # log-loss rata-rata + penalti, buat ngecek konvergen sama early stop
+    # log-loss + penalti
     def _loss(self, X, y):
         z = X @ self.coef_ + self.intercept_
         loss = np.mean(np.logaddexp(0, z) - y * z)
@@ -49,14 +48,14 @@ class LogisticRegression:
             loss += self.lam * (rho * np.abs(w).sum() + (1 - rho) / 2 * (w @ w))
         return loss
 
-    # nyimpen bobot & loss tiap epoch, buat bonus video kontur
+    # simpan bobot & loss per epoch
     def _log(self, X, y):
         self.history_['coef'].append(self.coef_.copy())
         self.history_['intercept'].append(self.intercept_)
         self.history_['loss'].append(self._loss(X, y))
 
-    # training pake gradient ascent, urutan data diacak tiap epoch
-    # L2 = weight decay [1], L1 = soft-thresholding [2], bias ga kena penalti [1]
+    # gradient ascent, data diacak tiap epoch
+    # L2 weight decay [1], L1 soft-thresholding [2], bias ga dipenalti [1]
     def fit(self, X, y):
         X = np.asarray(X, dtype=float)
         y = np.asarray(y)
@@ -103,24 +102,24 @@ class LogisticRegression:
                 prev_loss = loss
         return self
 
-    # b^T x doang, belum disigmoid
+    # b^T x, sebelum sigmoid
     def decision_function(self, X):
         return np.asarray(X, dtype=float) @ self.coef_ + self.intercept_
 
-    # peluang kelas 1 (batal)
+    # peluang kelas 1
     def predict_proba(self, X):
         return _sigmoid(self.decision_function(X))
 
-    # p >= threshold dianggap kelas 1
+    # label 0/1 dari threshold
     def predict(self, X, threshold=0.5):
         return (self.predict_proba(X) >= threshold).astype(int)
 
-    # save model pake pickle
+    # save pickle
     def save(self, path):
         with open(path, 'wb') as f:
             pickle.dump(self, f)
 
-    # load model dari file pickle
+    # load pickle
     @classmethod
     def load(cls, path):
         with open(path, 'rb') as f:
