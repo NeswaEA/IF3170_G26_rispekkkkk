@@ -1,3 +1,5 @@
+import pickle
+
 import numpy as np
 
 # Referensi luar:
@@ -112,3 +114,14 @@ class LogisticRegression:
     # p >= threshold dianggap kelas 1
     def predict(self, X, threshold=0.5):
         return (self.predict_proba(X) >= threshold).astype(int)
+
+    # save model pake pickle
+    def save(self, path):
+        with open(path, 'wb') as f:
+            pickle.dump(self, f)
+
+    # load model dari file pickle
+    @classmethod
+    def load(cls, path):
+        with open(path, 'rb') as f:
+            return pickle.load(f)
