@@ -49,7 +49,6 @@ class SVM:
         return float(self.gamma)
 
     def _kernel_function(self, X1, X2):
-        """Menghitung fungsi kernel K(x_i, x_j) sesuai Slide 44."""
         if self.kernel == "linear":
             return X1 @ X2.T
         elif self.kernel == "poly":
@@ -60,3 +59,113 @@ class SVM:
             sq_dist = np.maximum(X1_sq + X2_sq - 2.0 * (X1 @ X2.T), 0.0)
             return np.exp(-self._gamma_val * sq_dist)
         raise ValueError(f"Kernel tidak didukung: {self.kernel}")
+
+    def fit(self, X, y):
+        X = np.asarray(X, dtype=np.float64)
+        y = np.asarray(y, dtype=np.int64).ravel()
+
+        rng = np.random.default_rng(self.random_state)
+        X, y = self._stratified_subsample(X, y, rng)
+
+        y_signed = np.where(y <= 0, -1.0, 1.0)
+        n_samples = X.shape[0]
+
+        self._gamma_val = self._resolve_gamma(X)
+        K = self._kernel_function(X, X)
+
+        alphas = np.zeros(n_samples, dtype=np.float64)
+        b = 0.0
+        errors = -y_signed.copy() 
+
+        passes = 0
+        it = 0
+
+        while passes < self.max_passes and it < self.max_iter:
+            num_changed = 0
+            it += 1
+
+            for i in range(n_samples):
+                E_i, y_i, alpha_i = errors[i], y_signed[i], alphas[i]
+
+                if (y_i * E_i < -self.tol and alpha_i < self.C) or (
+                    y_i * E_i > self.tol and alpha_i > 0.0
+                ):
+                    j = rng.integers(0, n_samples - 1)
+                    if j >= i:
+                        j += 1
+
+                    E_j, y_j, alpha_j = errors[j], y_signed[j], alphas[j]
+                    alpha_i_old, alpha_j_old = alpha_i, alpha_j
+
+                    if y_i != y_j:
+                        L = max(0.0, alpha_j - alpha_i)
+                        H = min(self.C, self.C + alpha_j - alpha_i)
+                    else:
+                        L = max(0.0, alpha_i + alpha_j - self.C)
+                        H = min(self.C, alpha_i + alpha_j)
+
+                    if L == H:
+                        continue
+
+                    eta = 2.0 * K[i, j] - K[i, i] - K[j, j]
+                    if eta >= 0.0:
+                        continue
+
+                    alpha_j_new = np.clip(alpha_j - (y_j * (E_i - E_j)) / eta, L, H)
+                    if abs(alpha_j_new - alpha_j_old) < 1e-5:
+                        continue
+
+                    alpha_i_new = alpha_i + y_i * y_j * (alpha_j_old - alpha_j_new)
+
+                    b1 = (
+                        b - E_i
+                        - y_i * (alpha_i_new - alpha_i_old) * K[i, i]
+                        - y_j * (alpha_j_new - alpha_j_old) * K[i, j]
+                    )
+                    b2 = (
+                        b - E_j
+                        - y_i * (alpha_i_new - alpha_i_old) * K[i, j]
+                        - y_j * (alpha_j_new - alpha_j_old) * K[j, j]
+                    )
+
+                    if 0.0 < alpha_i_new < self.C:
+                        b_new = b1
+                    elif 0.0 < alpha_j_new < self.C:
+                        b_new = b2
+                    else:
+                        b_new = 0.5 * (b1 + b2)
+
+                    errors += (
+                        y_i * (alpha_i_new - alpha_i_old) * K[:, i]
+                        + y_j * (alpha_j_new - alpha_j_old) * K[:, j]
+                        + (b_new - b)
+                    )
+                    alphas[i], alphas[j], b = alpha_i_new, alpha_j_new, b_new
+                    num_changed += 1
+
+            passes = passes + 1 if num_changed == 0 else 0
+
+        sv_mask = alphas > 1e-5
+        self.alphas_ = alphas[sv_mask]
+        self.support_vectors_ = X[sv_mask]
+        self.support_vector_labels_ = y_signed[sv_mask]
+
+        margin_mask = (self.alphas_ > 1e-5) & (self.alphas_ < self.C - 1e-5)
+        if np.any(margin_mask):
+            K_sv = K[sv_mask][:, sv_mask]
+            b_vals = self.support_vector_labels_[margin_mask] - (
+                (self.alphas_ * self.support_vector_labels_) @ K_sv[:, margin_mask]
+            )
+            self.b_ = float(np.mean(b_vals))
+        else:
+            self.b_ = float(b)
+
+        if self.kernel == "linear":
+            self.w_ = np.sum(
+                (self.alphas_ * self.support_vector_labels_)[:, None] * self.support_vectors_,
+                axis=0,
+            )
+        else:
+            self.w_ = None
+
+        return self
