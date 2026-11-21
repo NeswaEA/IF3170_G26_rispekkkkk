@@ -21,7 +21,7 @@ def _sigmoid(z):
 class LogisticRegression:
     # batch_size=1 -> update per satu data, None -> full batch
     def __init__(self, penalty=None, lam=0.01, l1_ratio=0.5, lr=0.01, epochs=20, batch_size=1,
-                 random_state=42):
+                 tol=None, record_history=False, random_state=42):
         assert penalty in (None, 'l1', 'l2', 'elasticnet'), f'penalty tidak dikenal: {penalty}'
         assert 0 <= l1_ratio <= 1, 'l1_ratio harus di antara 0 dan 1'
         self.penalty = penalty
@@ -30,11 +30,28 @@ class LogisticRegression:
         self.lr = lr
         self.epochs = epochs
         self.batch_size = batch_size
+        self.tol = tol
+        self.record_history = record_history
         self.random_state = random_state
 
     # porsi L1 di penalti (l2 = 0, l1 = 1, elasticnet = l1_ratio) [3]
     def _rho(self):
         return {'l1': 1.0, 'l2': 0.0, 'elasticnet': self.l1_ratio}[self.penalty]
+
+    # log-loss rata-rata + penalti, buat ngecek konvergen sama early stop
+    def _loss(self, X, y):
+        z = X @ self.coef_ + self.intercept_
+        loss = np.mean(np.logaddexp(0, z) - y * z)
+        if self.penalty is not None:
+            rho, w = self._rho(), self.coef_
+            loss += self.lam * (rho * np.abs(w).sum() + (1 - rho) / 2 * (w @ w))
+        return loss
+
+    # nyimpen bobot & loss tiap epoch, buat bonus video kontur
+    def _log(self, X, y):
+        self.history_['coef'].append(self.coef_.copy())
+        self.history_['intercept'].append(self.intercept_)
+        self.history_['loss'].append(self._loss(X, y))
 
     # training pake gradient ascent, urutan data diacak tiap epoch
     # L2 = weight decay [1], L1 = soft-thresholding [2], bias ga kena penalti [1]
@@ -50,8 +67,12 @@ class LogisticRegression:
 
         self.coef_ = np.zeros(d)
         self.intercept_ = 0.0
+        self.history_ = {'coef': [], 'intercept': [], 'loss': []}
+        if self.record_history:
+            self._log(X, y)
 
-        for _ in range(self.epochs):
+        prev_loss = np.inf
+        for epoch in range(self.epochs):
             order = rng.permutation(n)
             for start in range(0, n, m):
                 idx = order[start:start + m]
@@ -70,6 +91,14 @@ class LogisticRegression:
                     shrink = self.lr * self.lam * rho
                     self.coef_ = np.sign(self.coef_) * np.maximum(np.abs(self.coef_) - shrink, 0)
 
+            self.n_iter_ = epoch + 1
+            if self.record_history:
+                self._log(X, y)
+            if self.tol is not None:
+                loss = self._loss(X, y)
+                if abs(prev_loss - loss) < self.tol:
+                    break
+                prev_loss = loss
         return self
 
     # b^T x doang, belum disigmoid
