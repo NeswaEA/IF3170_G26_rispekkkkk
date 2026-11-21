@@ -1,25 +1,3 @@
-"""Modul evaluasi model: split data, metrik performa, dan tabel perbandingan.
-
-Modul ini digunakan bersama oleh seluruh anggota kelompok (KNN, DTL,
-Logistic Regression, SVM, dan Naive Bayes) untuk memastikan format evaluasi
-dan pelaporan yang seragam sesuai spesifikasi tugas besar.
-
-Fitur utama:
-  1. Split dataset:
-     - stratified_train_val_split: split stratified 80:20 (atau kustom) memakai SEED
-     - get_stratified_kfold: generator StratifiedKFold memakai SEED
-     - evaluate_cv: evaluasi k-fold cross validation terintegrasi
-  2. Metrik evaluasi:
-     - accuracy, precision, recall, f1, kaggle_metric (F1 binary), roc_auc
-     - calculate_metrics: menghitung seluruh metrik sekaligus dalam dict/DataFrame
-     - print_metrics & classification_report
-     - calculate_confusion_matrix & plot_confusion_matrix
-  3. Perbandingan model:
-     - compare_models: membandingkan model from scratch vs scikit-learn
-       (metrik performa, waktu training, dan waktu prediksi)
-     - format_comparison_table: merender tabel perbandingan rapi untuk laporan
-"""
-
 import time
 import numpy as np
 import pandas as pd
@@ -45,93 +23,25 @@ except ImportError:
         SEED = 42
 
 
-# ===========================================================================
 #  1. SPLIT DATA (Stratified Split & Stratified K-Fold)
-# ===========================================================================
 
 def stratified_train_val_split(X, y, test_size=0.2, seed=SEED):
-    """
-    Bagi dataset menjadi training dan validation set secara stratified.
-
-    Parameters
-    ----------
-    X : array-like atau pd.DataFrame of shape (n_samples, n_features)
-        Fitur data.
-    y : array-like atau pd.Series of shape (n_samples,)
-        Label target.
-    test_size : float, default=0.2
-        Proporsi data validation (default 20%).
-    seed : int, default=SEED
-        Random seed dari config.py untuk reproducibility.
-
-    Returns
-    -------
-    X_train, X_val, y_train, y_val
-    """
     return train_test_split(
         X, y, test_size=test_size, stratify=y, random_state=seed
     )
 
 
 def get_stratified_kfold(n_splits=5, shuffle=True, seed=SEED):
-    """
-    Buat objek StratifiedKFold scikit-learn dengan SEED yang konsisten.
-
-    Parameters
-    ----------
-    n_splits : int, default=5
-        Jumlah fold (lipatan) cross-validation.
-    shuffle : bool, default=True
-        Apakah data diacak sebelum dibagi.
-    seed : int, default=SEED
-        Random seed dari config.py.
-
-    Returns
-    -------
-    StratifiedKFold
-    """
     return StratifiedKFold(n_splits=n_splits, shuffle=shuffle, random_state=seed)
 
 
-# ===========================================================================
 #  2. METRIK EVALUASI
-# ===========================================================================
 
 def kaggle_metric(y_true, y_pred):
-    """
-    Metrik resmi kompetisi Kaggle pembatalan hotel (F1-Score untuk kelas 1).
-
-    Parameters
-    ----------
-    y_true : array-like of shape (n_samples,)
-    y_pred : array-like of shape (n_samples,)
-
-    Returns
-    -------
-    float : F1-Score kelas positif (is_canceled = 1)
-    """
     return f1_score(y_true, y_pred, average='binary', zero_division=0)
 
 
 def calculate_metrics(y_true, y_pred, y_prob=None):
-    """
-    Hitung seluruh metrik klasifikasi standar:
-    Accuracy, Precision, Recall, F1-Score, Kaggle Metric, dan ROC-AUC (jika y_prob ada).
-
-    Parameters
-    ----------
-    y_true : array-like of shape (n_samples,)
-        Ground truth label (0 atau 1).
-    y_pred : array-like of shape (n_samples,)
-        Prediksi kelas dari model (0 atau 1).
-    y_prob : array-like of shape (n_samples,) atau (n_samples, 2), optional
-        Probabilitas prediksi untuk kelas positif (1). Jika diberikan,
-        ROC-AUC akan dihitung.
-
-    Returns
-    -------
-    dict: dictionary berisi nilai masing-masing metrik (dibulatkan ke 4 desimal)
-    """
     y_true = np.asarray(y_true, dtype=int)
     y_pred = np.asarray(y_pred, dtype=int)
 
@@ -161,9 +71,6 @@ def calculate_metrics(y_true, y_pred, y_prob=None):
 
 
 def print_metrics(y_true, y_pred, y_prob=None, model_name="Model"):
-    """
-    Cetak ringkasan metrik evaluasi dan classification report ke terminal / notebook.
-    """
     m = calculate_metrics(y_true, y_pred, y_prob)
     print(f"=== Evaluasi Performa: {model_name} ===")
     print(f"  • Accuracy     : {m['accuracy']:.4f}")
@@ -179,13 +86,6 @@ def print_metrics(y_true, y_pred, y_prob=None, model_name="Model"):
 
 
 def calculate_confusion_matrix(y_true, y_pred):
-    """
-    Hitung confusion matrix beserta rincian TN, FP, FN, TP.
-
-    Returns
-    -------
-    dict : {'matrix': np.ndarray, 'TN': int, 'FP': int, 'FN': int, 'TP': int}
-    """
     cm = confusion_matrix(y_true, y_pred)
     tn, fp, fn, tp = cm.ravel()
     return {
@@ -198,17 +98,6 @@ def calculate_confusion_matrix(y_true, y_pred):
 
 
 def plot_confusion_matrix(y_true, y_pred, title="Confusion Matrix", save_path=None):
-    """
-    Visualisasikan confusion matrix dalam bentuk heatmap dengan Matplotlib.
-
-    Parameters
-    ----------
-    y_true : array-like
-    y_pred : array-like
-    title : str, default="Confusion Matrix"
-    save_path : str or Path, optional
-        Jika diberikan, gambar akan disimpan ke path tersebut.
-    """
     cm = confusion_matrix(y_true, y_pred)
     fig, ax = plt.subplots(figsize=(5, 4))
     im = ax.imshow(cm, interpolation='nearest', cmap=plt.cm.Blues)
@@ -243,27 +132,10 @@ def plot_confusion_matrix(y_true, y_pred, title="Confusion Matrix", save_path=No
     return fig
 
 
-# ===========================================================================
 #  3. STRATIFIED K-FOLD CROSS-VALIDATION
-# ===========================================================================
+
 
 def evaluate_cv(model_fn, X, y, n_splits=5, seed=SEED):
-    """
-    Lakukan Stratified K-Fold Cross-Validation dan laporkan metrik per fold serta rata-ratanya.
-
-    Parameters
-    ----------
-    model_fn : callable
-        Fungsi pembuat instance model baru, e.g. `lambda: C45Classifier(...)`.
-    X : array-like atau pd.DataFrame
-    y : array-like
-    n_splits : int, default=5
-    seed : int, default=SEED
-
-    Returns
-    -------
-    pd.DataFrame : ringkasan metrik per fold dan baris Mean ± Std.
-    """
     skf = get_stratified_kfold(n_splits=n_splits, shuffle=True, seed=seed)
     fold_metrics = []
 
@@ -299,9 +171,7 @@ def evaluate_cv(model_fn, X, y, n_splits=5, seed=SEED):
     return pd.concat([df, summary])
 
 
-# ===========================================================================
 #  4. TABEL PERBANDINGAN: FROM SCRATCH vs SCIKIT-LEARN
-# ===========================================================================
 
 def compare_models(
     scratch_model,
@@ -314,44 +184,6 @@ def compare_models(
     X_val_sklearn=None,
     model_name="Model",
 ):
-    """
-    Bandingkan performa model from scratch dengan model scikit-learn.
-
-    Fungsi ini otomatis menghitung:
-      - Waktu training (fit time dalam detik)
-      - Waktu prediksi (predict time dalam detik)
-      - Accuracy, Precision, Recall, F1-Score, dan Kaggle Metric
-
-    Catatan khusus untuk DTL:
-      scratch_model menerima data mentah (dengan kategori dan NaN),
-      sedangkan sklearn_model menerima data preprocessed (X_train_sklearn).
-      Jika X_train_sklearn tidak diberikan, data scratch akan dipakai untuk keduanya.
-
-    Parameters
-    ----------
-    scratch_model : estimator object
-        Model implementasi from scratch (memiliki .fit() dan .predict()).
-    sklearn_model : estimator object
-        Model dari scikit-learn (memiliki .fit() dan .predict()).
-    X_train_scratch : array-like / DataFrame
-        Data training untuk model from scratch.
-    y_train : array-like
-        Label training.
-    X_val_scratch : array-like / DataFrame
-        Data validation untuk model from scratch.
-    y_val : array-like
-        Label validation.
-    X_train_sklearn : array-like / ndarray, optional
-        Data training untuk model scikit-learn (jika berbeda dari scratch).
-    X_val_sklearn : array-like / ndarray, optional
-        Data validation untuk model scikit-learn (jika berbeda dari scratch).
-    model_name : str, default="Model"
-        Nama algoritma (misalnya 'DTL (C4.5)', 'KNN', 'Logistic Regression', dll.).
-
-    Returns
-    -------
-    pd.DataFrame : Tabel perbandingan rapi berisi metrik dan waktu.
-    """
     if X_train_sklearn is None:
         X_train_sklearn = X_train_scratch
     if X_val_sklearn is None:
@@ -417,17 +249,4 @@ def compare_models(
 
 
 def format_comparison_table(results_df):
-    """
-    Ubah DataFrame perbandingan menjadi format Markdown table untuk memudahkan
-    penyalinan langsung ke laporan tugas besar (.md / .tex / Word).
-
-    Parameters
-    ----------
-    results_df : pd.DataFrame
-        DataFrame output dari compare_models.
-
-    Returns
-    -------
-    str : Representasi tabel dalam format Markdown.
-    """
     return results_df.to_markdown(index=False)

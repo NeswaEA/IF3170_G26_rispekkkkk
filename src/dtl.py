@@ -1,18 +1,5 @@
-"""Decision Tree Learning — C4.5 from scratch.
-
-Implementasi algoritma C4.5 (Quinlan, 1993) dari nol. Library yang dipakai
-hanya NumPy untuk perhitungan matematis.
-
-Fitur utama:
-  - Information Gain Ratio untuk pemilihan atribut
-  - Penanganan atribut numerik (binary split pada threshold terbaik)
-  - Penanganan atribut kategorikal (multi-way split)
-  - Penanganan missing values: saat training, instance dengan nilai kosong
-    didistribusikan ke semua cabang secara proporsional (fractional instances).
-    Saat prediksi, instance dengan nilai kosong dikirim ke semua cabang dan
-    hasilnya diagregasi berdasarkan proporsi.
-  - Pruning: post-pruning dengan cost-complexity (ccp_alpha) mirip sklearn
-
+"""
+Implementasi algoritma C4.5 (Quinlan, 1993)
 Referensi:
   [1] J. R. Quinlan, "C4.5: Programs for Machine Learning," Morgan Kaufmann, 1993.
   [2] N. U. Maulidevi, Video IF3270 DTL-01 s.d. DTL-05, YouTube, 2021.
@@ -22,43 +9,33 @@ import json
 import numpy as np
 import pickle
 
-
-# ---------------------------------------------------------------------------
-#  Node: representasi internal pohon keputusan
-# ---------------------------------------------------------------------------
-
 class _LeafNode:
-    """Daun: menyimpan label kelas mayoritas dan distribusi kelas."""
-
     __slots__ = ('label', 'counts', 'n_samples')
 
     def __init__(self, label, counts, n_samples):
-        self.label = label          # int — label kelas prediksi
-        self.counts = counts        # dict {label: weighted_count}
-        self.n_samples = n_samples  # float — total weighted samples
-
+        self.label = label          
+        self.counts = counts        
+        self.n_samples = n_samples  
 
 class _InternalNode:
-    """Node internal: menyimpan atribut split dan anak-anaknya."""
-
     __slots__ = ('feature', 'is_numeric', 'threshold', 'children',
                  'child_weights', 'default_label', 'counts', 'n_samples')
 
     def __init__(self, feature, is_numeric, threshold, children,
                  child_weights, default_label, counts, n_samples):
-        self.feature = feature              # int — indeks kolom
-        self.is_numeric = is_numeric        # bool
-        self.threshold = threshold          # float | None
-        self.children = children            # dict {value: node}
-        self.child_weights = child_weights  # dict {value: float proportion}
-        self.default_label = default_label  # int — label mayoritas node ini
-        self.counts = counts                # dict {label: weighted_count}
-        self.n_samples = n_samples          # float
+        self.feature = feature              
+        self.is_numeric = is_numeric       
+        self.threshold = threshold          
+        self.children = children            
+        self.child_weights = child_weights  
+        self.default_label = default_label  
+        self.counts = counts                
+        self.n_samples = n_samples          
 
 
-# ---------------------------------------------------------------------------
+
 #  Fungsi-fungsi utilitas entropy & information gain ratio
-# ---------------------------------------------------------------------------
+
 
 def _entropy(counts_arr):
     """Hitung entropy dari array jumlah per kelas (weighted)."""
@@ -95,28 +72,11 @@ def _split_info(weights):
     return si
 
 
-# ---------------------------------------------------------------------------
+
 #  C4.5 Decision Tree Classifier
-# ---------------------------------------------------------------------------
+
 
 class C45Classifier:
-    """
-    Decision Tree Classifier menggunakan algoritma C4.5.
-
-    Parameters
-    ----------
-    max_depth : int or None
-        Kedalaman maksimum pohon. None berarti tidak dibatasi.
-    min_samples_split : int
-        Jumlah minimum sampel agar sebuah node di-split.
-    min_samples_leaf : int
-        Jumlah minimum sampel di setiap daun setelah split.
-    ccp_alpha : float
-        Cost-complexity pruning parameter. 0.0 berarti tanpa pruning.
-    categorical_features : list of int or None
-        Indeks kolom yang bersifat kategorikal. Jika None, semua kolom
-        dianggap numerik.
-    """
 
     def __init__(self, max_depth=None, min_samples_split=2, min_samples_leaf=1,
                  ccp_alpha=0.0, class_weight=None, laplace_smoothing=False,
@@ -133,24 +93,8 @@ class C45Classifier:
         self.n_features_ = None
         self.feature_names_ = None
 
-    # ------------------------------------------------------------------
-    #  FIT
-    # ------------------------------------------------------------------
 
     def fit(self, X, y, feature_names=None):
-        """
-        Bangun pohon keputusan dari data training.
-
-        Parameters
-        ----------
-        X : array-like of shape (n_samples, n_features)
-            Data fitur. Boleh berisi NaN (missing values) dan string
-            (categorical).
-        y : array-like of shape (n_samples,)
-            Label target (integer 0/1).
-        feature_names : list of str, optional
-            Nama kolom fitur untuk visualisasi.
-        """
         # Konversi ke numpy object array agar bisa menampung campuran tipe
         if hasattr(X, 'values'):
             X = X.values
@@ -196,10 +140,6 @@ class C45Classifier:
             self.tree_, _ = self._prune(self.tree_)
 
         return self
-
-    # ------------------------------------------------------------------
-    #  Membangun pohon secara rekursif
-    # ------------------------------------------------------------------
 
     def _build_tree(self, X, y, weights, depth):
         """Bangun subtree secara rekursif."""
@@ -261,18 +201,8 @@ class C45Classifier:
             n_samples=n_samples,
         )
 
-    # ------------------------------------------------------------------
-    #  Mencari split terbaik (gain ratio)
-    # ------------------------------------------------------------------
 
     def _find_best_split(self, X, y, weights):
-        """
-        Cari atribut dan threshold yang menghasilkan gain ratio tertinggi.
-
-        Returns
-        -------
-        (feature_idx, is_numeric, threshold, partitions) atau None
-        """
         n_samples, n_features = X.shape
         total_weight = weights.sum()
         if total_weight == 0:
@@ -305,13 +235,11 @@ class C45Classifier:
             fraction_known = n_known / total_weight
 
             if self._cat_mask[feat_idx]:
-                # --- Atribut Kategorikal: multi-way split ---
                 result = self._eval_categorical_split(
                     col, y, weights, known_mask, missing_mask,
                     parent_entropy, fraction_known, feat_idx
                 )
             else:
-                # --- Atribut Numerik: binary split ---
                 result = self._eval_numeric_split(
                     col, y, weights, known_mask, missing_mask,
                     parent_entropy, fraction_known, feat_idx
@@ -331,7 +259,6 @@ class C45Classifier:
 
     def _eval_categorical_split(self, col, y, weights, known_mask, missing_mask,
                                 parent_entropy, fraction_known, feat_idx):
-        """Evaluasi split kategorikal dan return (gain_ratio, info) atau None."""
         known_vals = col[known_mask]
         unique_vals = np.unique(known_vals)
 
@@ -402,7 +329,6 @@ class C45Classifier:
 
     def _eval_numeric_split(self, col, y, weights, known_mask, missing_mask,
                             parent_entropy, fraction_known, feat_idx):
-        """Evaluasi split numerik (binary) dan return (gain_ratio, info) atau None."""
         known_indices = np.where(known_mask)[0]
         if len(known_indices) < 2:
             return None
@@ -512,12 +438,8 @@ class C45Classifier:
         info = (feat_idx, True, threshold, partitions)
         return gain_ratio, info
 
-    # ------------------------------------------------------------------
-    #  Helpers
-    # ------------------------------------------------------------------
 
     def _reweight(self, weights, combined_mask, known_indices, missing_indices, proportion):
-        """Buat array weight baru: known tetap, missing dikali proporsi."""
         indices = np.where(combined_mask)[0]
         new_w = np.empty(len(indices), dtype=float)
 
@@ -530,7 +452,6 @@ class C45Classifier:
         return new_w
 
     def _class_counts(self, y, weights):
-        """Return dict {label: weighted_count}."""
         counts = {}
         for label in self.classes_:
             mask = y == label
@@ -538,7 +459,6 @@ class C45Classifier:
         return counts
 
     def _class_counts_arr(self, y, weights):
-        """Return numpy array of weighted counts per class."""
         arr = np.zeros(len(self.classes_), dtype=float)
         for i, label in enumerate(self.classes_):
             mask = y == label
@@ -546,7 +466,6 @@ class C45Classifier:
         return arr
 
     def _is_missing(self, col):
-        """Cek apakah nilai dalam kolom adalah missing (None, NaN, atau 'nan')."""
         mask = np.zeros(len(col), dtype=bool)
         for i, val in enumerate(col):
             if val is None:
@@ -557,12 +476,9 @@ class C45Classifier:
                 mask[i] = True
         return mask
 
-    # ------------------------------------------------------------------
     #  Post-pruning (Cost-Complexity / Minimal Cost-Complexity Pruning)
-    # ------------------------------------------------------------------
 
     def _prune(self, node):
-        """Minimal cost-complexity pruning with ccp_alpha. Returns (pruned_node, cost)."""
         if isinstance(node, _LeafNode):
             return node, self._leaf_cost(node)
 
@@ -592,7 +508,6 @@ class C45Classifier:
         return node, subtree_cost
 
     def _leaf_cost(self, node):
-        """Misclassification cost of a leaf (weighted)."""
         if node.n_samples == 0:
             return 0.0
         majority_count = max(node.counts.values())
@@ -607,22 +522,8 @@ class C45Classifier:
             total += self._count_leaves(child)
         return total
 
-    # ------------------------------------------------------------------
-    #  PREDICT
-    # ------------------------------------------------------------------
 
     def predict(self, X):
-        """
-        Prediksi label kelas untuk data X.
-
-        Parameters
-        ----------
-        X : array-like of shape (n_samples, n_features)
-
-        Returns
-        -------
-        predictions : np.ndarray of shape (n_samples,)
-        """
         if hasattr(X, 'values'):
             X = X.values
         X = np.array(X, dtype=object)
@@ -633,13 +534,6 @@ class C45Classifier:
         return predictions
 
     def predict_proba(self, X):
-        """
-        Prediksi probabilitas kelas untuk data X.
-
-        Returns
-        -------
-        proba : np.ndarray of shape (n_samples, n_classes)
-        """
         if hasattr(X, 'values'):
             X = X.values
         X = np.array(X, dtype=object)
@@ -741,9 +635,7 @@ class C45Classifier:
                             for cls in self.classes_}
                 return {cls: weight / len(self.classes_) for cls in self.classes_}
 
-    # ------------------------------------------------------------------
-    #  SCORE
-    # ------------------------------------------------------------------
+     #  SCORE
 
     def score(self, X, y):
         """Akurasi prediksi."""
@@ -751,9 +643,7 @@ class C45Classifier:
         y = np.asarray(y, dtype=int)
         return np.mean(preds == y)
 
-    # ------------------------------------------------------------------
     #  SAVE / LOAD
-    # ------------------------------------------------------------------
 
     def save(self, filepath):
         """Simpan model ke file menggunakan pickle."""
@@ -766,9 +656,7 @@ class C45Classifier:
         with open(filepath, 'rb') as f:
             return pickle.load(f)
 
-    # ------------------------------------------------------------------
     #  VISUALISASI (representasi teks dan grafik)
-    # ------------------------------------------------------------------
 
     def print_tree(self, max_depth=None):
         """Cetak pohon keputusan dalam format teks hierarkis di terminal/stdout."""
@@ -793,23 +681,6 @@ class C45Classifier:
             self._print_node(child, indent + 1, max_depth)
 
     def plot_tree(self, max_depth=3, figsize=(16, 9), save_path=None):
-        """
-        Visualisasikan gambar diagram percabangan pohon keputusan menggunakan Matplotlib.
-        Memenuhi spesifikasi Bonus 2 DTL (parameter top-N percabangan).
-
-        Parameters
-        ----------
-        max_depth : int, default=3
-            Jumlah kedalaman (top-N) percabangan yang ditampilkan pada gambar.
-        figsize : tuple, default=(16, 9)
-            Ukuran figur diagram.
-        save_path : str or Path, optional
-            Path berkas gambar tujuan (misal 'output/figures/dtl_tree.png').
-
-        Returns
-        -------
-        fig : matplotlib.figure.Figure
-        """
         import matplotlib.pyplot as plt
         from pathlib import Path
 
@@ -901,9 +772,7 @@ class C45Classifier:
 
         return fig
 
-    # ------------------------------------------------------------------
     #  GET PARAMS (kompatibilitas)
-    # ------------------------------------------------------------------
 
     def get_params(self, deep=True):
         return {
