@@ -169,3 +169,26 @@ class SVM:
             self.w_ = None
 
         return self
+
+    def decision_function(self, X):
+        X = np.asarray(X, dtype=np.float64)
+        if self.w_ is not None:
+            return X @ self.w_ + self.b_
+
+        n_samples = X.shape[0]
+        scores = np.empty(n_samples, dtype=np.float64)
+        weights = self.alphas_ * self.support_vector_labels_
+
+        for start in range(0, n_samples, self.batch_size):
+            end = min(start + self.batch_size, n_samples)
+            K_batch = self._kernel_function(X[start:end], self.support_vectors_)
+            scores[start:end] = K_batch @ weights + self.b_
+
+        return scores
+
+    def predict(self, X):
+        return (self.decision_function(X) >= 0.0).astype(np.int64)
+
+    def predict_proba(self, X):
+        scores = np.clip(self.decision_function(X), -500.0, 500.0)
+        return 1.0 / (1.0 + np.exp(-scores))
