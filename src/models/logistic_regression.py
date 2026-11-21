@@ -1,5 +1,12 @@
 import numpy as np
 
+# Referensi luar:
+# [1] C. Elkan, "Maximum Likelihood, Logistic Regression, and Stochastic Gradient Training", 2014, bagian 5.
+#     https://cseweb.ucsd.edu/~elkan/250B/logreg.pdf
+# [2] J. Duchi & Y. Singer, "Efficient Online and Batch Learning Using Forward Backward Splitting", JMLR 10, 2009.
+#     https://jmlr.org/papers/v10/duchi09a.html
+# [3] H. Zou & T. Hastie, "Regularization and Variable Selection via the Elastic Net", JRSS-B 67(2), 2005.
+
 
 # sigmoid, z >= 0 sama z < 0 dipisah biar exp-nya ga overflow
 def _sigmoid(z):
@@ -13,13 +20,24 @@ def _sigmoid(z):
 
 class LogisticRegression:
     # batch_size=1 -> update per satu data, None -> full batch
-    def __init__(self, lr=0.01, epochs=20, batch_size=1, random_state=42):
+    def __init__(self, penalty=None, lam=0.01, l1_ratio=0.5, lr=0.01, epochs=20, batch_size=1,
+                 random_state=42):
+        assert penalty in (None, 'l1', 'l2', 'elasticnet'), f'penalty tidak dikenal: {penalty}'
+        assert 0 <= l1_ratio <= 1, 'l1_ratio harus di antara 0 dan 1'
+        self.penalty = penalty
+        self.lam = lam
+        self.l1_ratio = l1_ratio
         self.lr = lr
         self.epochs = epochs
         self.batch_size = batch_size
         self.random_state = random_state
 
+    # porsi L1 di penalti (l2 = 0, l1 = 1, elasticnet = l1_ratio) [3]
+    def _rho(self):
+        return {'l1': 1.0, 'l2': 0.0, 'elasticnet': self.l1_ratio}[self.penalty]
+
     # training pake gradient ascent, urutan data diacak tiap epoch
+    # L2 = weight decay [1], L1 = soft-thresholding [2], bias ga kena penalti [1]
     def fit(self, X, y):
         X = np.asarray(X, dtype=float)
         y = np.asarray(y)
@@ -41,7 +59,16 @@ class LogisticRegression:
                 err = yb - _sigmoid(Xb @ self.coef_ + self.intercept_)
 
                 self.intercept_ += self.lr * err.mean()
-                self.coef_ += self.lr * Xb.T @ err / len(idx)
+                grad = Xb.T @ err / len(idx)
+                if self.penalty is None:
+                    self.coef_ += self.lr * grad
+                    continue
+
+                rho = self._rho()
+                self.coef_ += self.lr * (grad - self.lam * (1 - rho) * self.coef_)
+                if rho > 0:
+                    shrink = self.lr * self.lam * rho
+                    self.coef_ = np.sign(self.coef_) * np.maximum(np.abs(self.coef_) - shrink, 0)
 
         return self
 
