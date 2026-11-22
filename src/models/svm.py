@@ -60,6 +60,22 @@ class SVM:
             return np.exp(-self._gamma_val * sq_dist)
         raise ValueError(f"Kernel tidak didukung: {self.kernel}")
 
+    def _stratified_subsample(self, X, y, rng):
+        n_samples = X.shape[0]
+        if self.max_samples is None or n_samples <= self.max_samples:
+            return X, y
+
+        classes, counts = np.unique(y, return_counts=True)
+        chosen_idx = []
+        for cls, cnt in zip(classes, counts):
+            cls_idx = np.where(y == cls)[0]
+            n_take = min(max(1, int(round(self.max_samples * (cnt / n_samples)))), len(cls_idx))
+            chosen_idx.append(rng.choice(cls_idx, size=n_take, replace=False))
+
+        idx = np.concatenate(chosen_idx)
+        rng.shuffle(idx)
+        return X[idx], y[idx]
+
     def fit(self, X, y):
         X = np.asarray(X, dtype=np.float64)
         y = np.asarray(y, dtype=np.int64).ravel()

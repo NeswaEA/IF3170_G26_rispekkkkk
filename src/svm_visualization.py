@@ -6,7 +6,6 @@ from models.svm import SVM
 
 
 def _stratified_sample_2d(X, y, n_samples, random_state=42):
-    """Mengambil subsample secara stratified agar proporsi kelas tetap terjaga di plot."""
     if len(X) <= n_samples:
         return X, y
     rng = np.random.default_rng(random_state)
@@ -34,7 +33,6 @@ def plot_svm_kernels_2d(
     gamma="scale",
     random_state=42,
 ):
-
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.int64).ravel()
 

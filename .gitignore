@@ -4,3 +4,4 @@ __pycache__/
 output/models/
 output/figures/
 .venv/
+docs/.texbuild/
