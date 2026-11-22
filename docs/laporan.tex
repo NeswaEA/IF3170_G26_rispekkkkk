@@ -1,0 +1,345 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.5cm,headheight=16pt,headsep=18pt]{geometry}
+\usepackage{graphicx}
+\usepackage{fancyhdr}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{listings}
+\usepackage{inconsolata}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage{needspace}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage[normalem]{ulem}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{docs/}{./}{output/figures/}{../output/figures/}}
+
+\renewcommand{\contentsname}{Daftar Isi}
+\renewcommand{\tablename}{Tabel}
+\renewcommand{\figurename}{Gambar}
+\renewcommand{\lstlistingname}{Cuplikan}
+\setcounter{tocdepth}{3}
+\setlength{\parindent}{1.5em}
+\setlength{\parskip}{0pt}
+\lstset{language=Python,basicstyle=\ttfamily\footnotesize,keywordstyle=\bfseries,breaklines=true,frame=single,showstringspaces=false,columns=fullflexible,aboveskip=3pt,belowskip=3pt}
+\captionsetup{font=small,labelfont=bf,labelsep=period,skip=6pt}
+\raggedbottom
+\clubpenalty=10000
+\widowpenalty=10000
+\AddToHook{cmd/subsection/before}{\FloatBarrier\Needspace{7\baselineskip}}
+\AddToHook{cmd/subsubsection/before}{\FloatBarrier\Needspace{5\baselineskip}}
+% Jalur cuplikan kode juga berlaku jika dikompilasi dari folder docs.
+\IfFileExists{src/models/knn.py}{}{\lstset{inputpath=../}}
+
+% Penanda bagian yang belum ditulis. Hapus semua \TODO sebelum laporan final.
+\newcommand{\TODO}[1]{\textcolor{red}{\textbf{[TODO:} #1\textbf{]}}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{IF3170 -- Inteligensi Artifisial}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Kompilasi dari root repositori (jalankan dua kali agar daftar isi terbarui):
+% pdflatex -output-directory=docs docs/laporan.tex
+\begin{document}
+
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+    \centering
+    {\Huge\bfseries Laporan Tugas Besar 2\par}
+    \vspace{0.5cm}
+    {\LARGE\scshape IF3170 Inteligensi Artifisial\par}
+    \vspace{0.3cm}
+    {\Large\scshape Implementasi Algoritma Pembelajaran Mesin\par}
+    \vspace{0.2cm}
+    {\Large\scshape untuk Prediksi Pembatalan Pemesanan Penginapan\par}
+    \vspace{0.3cm}
+    {\Large\scshape Tahun Akademik 2026--2027\par}
+    \vfill
+    \includegraphics[width=7.5cm,keepaspectratio]{logo-itb.png}\par
+    \vfill
+    {\large\bfseries Disusun oleh:\par}
+    \vspace{0.3cm}
+    {\large Kelompok 26 (rispekkkkk)\par}
+    \vspace{0.3cm}
+    {Muhammad Jordan Ferimeison} -- {13524047}\par
+    {Jonathan Alveraldo Bangun} -- {13524120}\par
+    {Ramadhian Nabil Firdaus Gumay} -- {13524126}\par
+    {Neswa Eka Anggara} -- {13524136}\par
+    {Reysha Syafitri Mulya Ramadhan} -- {13524137}\par
+    \vfill
+    {\large\scshape Laboratorium Inteligensi Artifisial\par}
+    {\large\scshape Program Studi Teknik Informatika\par}
+    {\large\scshape Sekolah Teknik Elektro dan Informatika\par}
+    {\large\scshape Institut Teknologi Bandung\par}
+\end{titlepage}
+
+\pagenumbering{arabic}
+\hypersetup{pageanchor=true}
+{\small\linespread{0.92}\selectfont\tableofcontents}
+\clearpage
+
+% =====================================================================
+\section{Deskripsi Persoalan}
+% Penanggung jawab: A
+\subsection{Latar Belakang}
+\TODO{Konteks persoalan: penginapan ingin memprediksi pemesanan yang akan dibatalkan (\texttt{is\_canceled}). Kutip spesifikasi \cite{spesifikasi}.}
+
+\subsection{Deskripsi Dataset}\label{sec:dataset}
+\TODO{Jumlah baris train dan test, jumlah fitur, tipe tiap kolom. Sumber: bagian Describe Data di notebook.}
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \renewcommand{\arraystretch}{1.15}
+    \begin{tabularx}{\textwidth}{@{}l l X@{}}
+        \toprule
+        Kolom & Tipe & Keterangan \\
+        \midrule
+        \texttt{is\_canceled} & Biner & Target: 1 jika pemesanan dibatalkan. \\
+        \TODO{kolom} & \TODO{tipe} & \TODO{arti kolom dari Kaggle} \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Atribut dataset.}
+    \label{tab:atribut}
+\end{table}
+
+\subsection{Metrik Evaluasi}\label{sec:metrik}
+\TODO{Macro F1 sesuai Kaggle: rata-rata F1 kelas batal dan tidak batal. Tulis rumusnya dan alasan dipakai untuk memilih model.}
+
+\subsection{Pemahaman Data}\label{sec:eda}
+\TODO{Temuan EDA: distribusi target (67:33), missing values, duplikat, outlier, nilai janggal, hubungan fitur dengan target. Sertakan grafik dari \path{output/figures/eda/}.}
+
+% =====================================================================
+\clearpage
+\section{Pembahasan}
+\subsection{Cleaning dan Preprocessing}\label{sec:preprocessing}
+% Penanggung jawab: A, kecuali Feature Selection dan Dimensionality Reduction (C)
+\TODO{Ringkasan alur dan prinsip: semua statistik di-fit hanya pada data train. Sumber: tabel Ringkasan Keputusan di notebook.}
+
+\subsubsection{Pembagian Data Train dan Validation}
+\TODO{Hapus duplikat sebelum split, split stratified 80:20 dengan seed 42.}
+
+\subsubsection{Penanganan Missing Values}
+\TODO{Median untuk numerik, modus untuk kategorikal dan biner, beserta alasannya.}
+
+\subsubsection{Penanganan Duplikat, Outlier, dan Data Error}
+\TODO{Duplikat, clip \texttt{nightly\_rate\_idr} di persentil 99, batas \texttt{num\_children}, nilai janggal yang dibiarkan.}
+
+\subsubsection{Feature Construction}
+\TODO{Indikator kosong \texttt{special\_requests} beserta buktinya.}
+
+\subsubsection{Feature Scaling dan Encoding}
+\TODO{Standardisasi numerik, one-hot encoding kategorikal, alasan pemilihannya.}
+
+\subsubsection{Feature Selection}
+% Penanggung jawab: C
+\TODO{Metode (mutual information, korelasi), kriteria, dan hasilnya.}
+
+\subsubsection{Dimensionality Reduction}
+% Penanggung jawab: C
+\TODO{Explained variance PCA dan keputusan dipakai atau tidak.}
+
+\subsubsection{Penanganan Class Imbalance}
+\TODO{Fungsi \texttt{resample()} dan alasan tidak dipakai (Macro F1 turun pada KNN).}
+
+\subsubsection{Pipeline Preprocessing}
+\TODO{Fungsi \texttt{build\_preprocessor()} dan format data untuk tiap model (DTL memakai data tanpa imputasi dan encoding).}
+% \lstinputlisting[caption={Pipeline preprocessing},label={lst:pipeline}]{src/preprocessing.py}
+
+% ---------------------------------------------------------------------
+\subsection{Implementasi Algoritma}\label{sec:implementasi}
+Setiap algoritma diimplementasikan \textit{from scratch} sebagai kelas dengan method \texttt{fit}, \texttt{predict}, \texttt{predict\_proba}, \texttt{save}, dan \texttt{load}. \TODO{Sebutkan pustaka yang dipakai di dalam kelas (NumPy).}
+
+\subsubsection{K-Nearest Neighbors}
+% Penanggung jawab: A
+\TODO{Konsep KNN, metrik jarak (Euclidean, Manhattan, Minkowski), voting \texttt{uniform} dan \texttt{distance}, perhitungan per batch.}
+% \lstinputlisting[firstline=..,lastline=..,caption={Perhitungan jarak pada KNN},label={lst:knn-distance}]{src/models/knn.py}
+
+\subsubsection{Decision Tree Learning (C4.5)}
+% Penanggung jawab: B
+\TODO{Gain ratio, split numerik dan kategorikal, penanganan null saat training dan prediksi, pruning, alasan memilih C4.5.}
+
+\subsubsection{Logistic Regression}
+% Penanggung jawab: C
+\TODO{Sigmoid, log-loss, gradient ascent, regularisasi L1, L2, dan Elastic Net.}
+
+\subsubsection{Support Vector Machine}
+% Penanggung jawab: D
+\TODO{Soft-margin dual, SMO, kernel Linear, Polynomial, Gaussian, strategi untuk data besar.}
+
+\subsubsection{Naive Bayes}
+% Penanggung jawab: E
+\TODO{Prior, likelihood, Laplace smoothing, log-probability, diskretisasi fitur numerik.}
+
+\subsubsection{Penyimpanan dan Pemuatan Model}
+\TODO{Cara \texttt{save} dan \texttt{load} (pickle) dan pengecekan prediksi sama setelah load.}
+
+% ---------------------------------------------------------------------
+\subsection{Hasil dan Analisis}\label{sec:hasil}
+\TODO{Semua angka diambil dari data validation dengan Macro F1 sebagai metrik utama.}
+
+\subsubsection{Tuning Hyperparameter}
+\TODO{Grid yang dicoba dan hasil terbaik per algoritma.}
+
+\subsubsection{Perbandingan dengan scikit-learn}
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l l r r r r@{}}
+        \toprule
+        Algoritma & Implementasi & Accuracy & F1 batal & Macro F1 & Waktu (s) \\
+        \midrule
+        KNN & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+        DTL & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+        Logistic Regression & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+        SVM & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+        Naive Bayes & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+        \bottomrule
+    \end{tabular}
+    \caption{Perbandingan implementasi \textit{from scratch} dan scikit-learn pada data validation.}
+    \label{tab:perbandingan-sklearn}
+\end{table}
+\TODO{Analisis per algoritma: kenapa hasilnya sama atau berbeda, dan kenapa waktunya berbeda. Sertakan visualisasi.}
+
+\subsubsection{Perbandingan Antaralgoritma}
+\TODO{Model terbaik berdasarkan Macro F1, confusion matrix, kelebihan dan kekurangan tiap model pada dataset ini.}
+
+\subsubsection{Submisi Kaggle}
+\TODO{Model yang disubmit, skor public leaderboard, dan cara memastikan notebook reproducible.}
+
+% ---------------------------------------------------------------------
+\subsection{Bonus}\label{sec:bonus}
+\subsubsection{Cost-Sensitive Classification}
+% Penanggung jawab: A
+\TODO{Biaya $2\cdot FP + FN$, pencarian threshold pada \texttt{predict\_proba}, perbandingan threshold 0,5 dan threshold optimal, analisis trade-off.}
+
+\subsubsection{Visualisasi Decision Tree}
+% Penanggung jawab: B
+\TODO{Gambar tree top-N.}
+
+\subsubsection{Kontur Log-Loss Logistic Regression}
+% Penanggung jawab: C
+\TODO{Video atau cuplikan kontur beserta lintasan parameter.}
+
+\subsubsection{Visualisasi SVM}
+% Penanggung jawab: D
+\TODO{Bidang pemisah, margin, dan support vector per kernel.}
+
+\subsubsection{Visualisasi Naive Bayes}
+% Penanggung jawab: E
+\TODO{Graf struktur Naive Bayes, jika dikerjakan. Hapus subbagian ini jika tidak.}
+
+% =====================================================================
+\clearpage
+\section{Kesimpulan dan Saran}
+% Penanggung jawab: E
+\subsection{Kesimpulan}
+\TODO{Model terbaik, temuan utama preprocessing, dan perbandingan dengan scikit-learn.}
+
+\subsection{Saran}
+\TODO{Pengembangan yang belum sempat dilakukan.}
+
+% =====================================================================
+\pagebreak
+\section{Pembagian Tugas Tiap Anggota Kelompok}
+\begin{table}[ht]
+    \centering
+    \renewcommand{\arraystretch}{1.5}
+    \begin{tabularx}{\textwidth}{@{}p{5.5cm}lX@{}}
+        \toprule
+        \textbf{Nama Lengkap} & \textbf{NIM} & \textbf{Tugas/Kontribusi} \\
+        \midrule
+        \TODO{Nama A} & \TODO{NIM} & EDA, pipeline preprocessing, KNN, \textit{cost-sensitive classification}. \\
+        \TODO{Nama B} & \TODO{NIM} & Modul evaluasi, Decision Tree Learning (C4.5), visualisasi tree. \\
+        \TODO{Nama C} & \TODO{NIM} & Logistic Regression, feature selection, dimensionality reduction, kontur log-loss. \\
+        \TODO{Nama D} & \TODO{NIM} & Support Vector Machine, visualisasi SVM. \\
+        \TODO{Nama E} & \TODO{NIM} & Naive Bayes, integrasi notebook, submisi Kaggle, README, laporan. \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Pembagian tugas anggota kelompok}
+\end{table}
+
+% =====================================================================
+\renewcommand{\refname}{Daftar Pustaka}
+\addcontentsline{toc}{section}{Daftar Pustaka}
+\begin{thebibliography}{9}
+\bibitem{spesifikasi}
+Tim Asisten Laboratorium Inteligensi Artifisial, ``Spesifikasi Tugas Besar 2 IF3170 Inteligensi Artifisial 2026/2027,'' Institut Teknologi Bandung, Bandung, Indonesia, Nov. 2026.
+
+\bibitem{sklearn}
+F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine Learning in Python,'' \emph{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+
+% \TODO: tambahkan salindia kuliah dan sumber internet yang dipakai di kode (dikumpulkan oleh E).
+\end{thebibliography}
+
+% =====================================================================
+\clearpage
+\section{Lampiran}
+\subsection{Form Penggunaan \textit{Generative} AI}
+\begin{center}
+    {\large\bfseries SURAT PERNYATAAN PENGGUNAAN AI\par}
+\end{center}
+\vspace{-0.3em}
+\noindent Dengan ini, \sout{saya}/kami*:
+
+\begin{tabular}{@{}l@{\hspace{1.2em}}l@{\hspace{0.8em}}p{0.62\textwidth}@{}}
+    Nama/NIM & : & \TODO{nama dan NIM kelima anggota} \\
+    Fakultas/Sekolah & : & STEI-K \\
+    Kode Mata Kuliah & : & IF3170 \\
+    Nama Mata Kuliah & : & Artificial Intelligence \\
+    Judul Tugas/Proposal & : & Tugas Besar 2 \\
+\end{tabular}
+
+\vspace{0.6em}
+\noindent Menyatakan bahwa \sout{saya}/kami* menggunakan/tidak menggunakan* AI dalam pengerjaan maupun penyusunan luaran tugas pada mata kuliah yang tertulis di atas. \TODO{coret pilihan yang tidak sesuai dengan \texttt{\textbackslash sout}.}
+
+\vspace{0.4em}
+\noindent Jika Ya, maka alat AI/kecerdasan buatan yang digunakan adalah:
+
+\vspace{0.4em}
+\begin{table}[H]
+    \centering
+    \small
+    \renewcommand{\arraystretch}{1.15}
+    \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}X|c|>{\centering\arraybackslash}p{2.6cm}|}
+        \hline
+        \multicolumn{1}{|c|}{\textbf{Lingkup Pekerjaan}} & \textbf{Digunakan?} & \textbf{Tingkat Penggunaan} \\
+        \hline
+        \textbf{Pemeriksaan Ejaan:} menggunakan tools seperti Grammarly, Paperpal, Deepl, Quillbot, Grammarbot, LanguageTool, ProWritingAid, ChatGPT, Google Gemini, atau sejenisnya. & Ya/Tidak* & \TODO{} \\
+        \hline
+        \textbf{Pembuatan Teks:} menggunakan tools seperti ChatGPT, Gemini, Paperpal, Copilot, GrammarlyGO, WordAI, WriteSonic, Jasper, Jenni AI, atau sejenisnya. & Ya/Tidak* & \TODO{} \\
+        \hline
+        \textbf{Bantuan Diskusi dalam Penyusunan Konten:} menggunakan tools seperti ChatGPT, Gemini, Copilot, Perplexity, Jenni AI, Zoom-Companion, atau sejenisnya. & Ya/Tidak* & \TODO{} \\
+        \hline
+        \textbf{Pembuatan Gambar, Video, dan/atau Grafik:} menggunakan tools seperti Craiyon, DALL-E, Midjourney, Stable Diffusion, Microsoft Designer, Gemini, Canva AI, atau sejenisnya. & Ya/Tidak* & \TODO{} \\
+        \hline
+        \textbf{Lainnya, Jelaskan:}\vspace{1.6em} & & \\
+        \hline
+    \end{tabularx}
+\end{table}
+
+\noindent \sout{Saya}/Kami* juga menyatakan bahwa setiap penggunaan AI/kecerdasan buatan yang dilakukan pada mata kuliah tersebut telah dinyatakan di dalam surat ini.
+
+\vspace{0.5em}
+\hfill\begin{minipage}{6.5cm}
+    \raggedleft
+    Bandung, \TODO{tanggal}\par
+    \vspace{3em}
+    % \centerline{\includegraphics[width=3.6cm]{ttd.png}}
+    a.n. \TODO{nama penanda tangan}\\
+    \TODO{NIM}\par
+\end{minipage}
+
+\end{document}
