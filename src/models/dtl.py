@@ -1,8 +1,9 @@
 """
-Implementasi algoritma C4.5 (Quinlan, 1993)
+Implementasi algoritma C4.5
 Referensi:
   [1] J. R. Quinlan, "C4.5: Programs for Machine Learning," Morgan Kaufmann, 1993.
   [2] N. U. Maulidevi, Video IF3270 DTL-01 s.d. DTL-05, YouTube, 2021.
+  [3] Breiman, L., Friedman, J. H., Olshen, R. A., & Stone, C. J. (1984). Classification and Regression Trees. Wadsworth & Brooks/Cole
 """
 
 import json
