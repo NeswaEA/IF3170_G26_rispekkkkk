@@ -16,7 +16,7 @@
 \usepackage{xcolor}
 \usepackage[normalem]{ulem}
 \usepackage[hidelinks]{hyperref}
-\graphicspath{{docs/}{./}{output/figures/}{../output/figures/}}
+\graphicspath{{docs/figures/}{figures/}{docs/}{./}}
 
 \renewcommand{\contentsname}{Daftar Isi}
 \renewcommand{\tablename}{Tabel}
@@ -89,10 +89,12 @@
 \section{Deskripsi Persoalan}
 % Penanggung jawab: A
 \subsection{Latar Belakang}
-\TODO{Konteks persoalan: penginapan ingin memprediksi pemesanan yang akan dibatalkan (\texttt{is\_canceled}). Kutip spesifikasi \cite{spesifikasi}.}
+Pembatalan pemesanan merugikan penginapan karena kamar yang sudah dipesan tidak dapat dijual kepada tamu lain. Sebaliknya, menjual kembali kamar yang diperkirakan akan dibatalkan berisiko membuat penginapan kelebihan tamu (\textit{overbooked}) jika tamu tersebut ternyata datang \cite{spesifikasi}. Karena itu, penginapan membutuhkan perkiraan pemesanan mana yang kemungkinan besar dibatalkan.
+
+Tugas ini memprediksi nilai \texttt{is\_canceled} untuk setiap pemesanan berdasarkan informasi yang tersedia saat pemesanan dibuat, seperti jumlah tamu, lama menginap, jarak waktu pemesanan ke kedatangan, kanal pemesanan, dan harga kamar. Persoalan ini merupakan klasifikasi biner. Lima algoritma diimplementasikan \textit{from scratch}, yaitu KNN, Decision Tree Learning, Logistic Regression, SVM, dan Naive Bayes, lalu dibandingkan dengan implementasi scikit-learn \cite{sklearn}. Prediksi pada data test dikirim ke kompetisi Kaggle \cite{spesifikasi}.
 
 \subsection{Deskripsi Dataset}\label{sec:dataset}
-\TODO{Jumlah baris train dan test, jumlah fitur, tipe tiap kolom. Sumber: bagian Describe Data di notebook.}
+Dataset terdiri atas \texttt{train.csv} dengan 27.373 baris dan 19 kolom, serta \texttt{test.csv} dengan 6.844 baris dan 18 kolom (tanpa \texttt{is\_canceled}). Selain \texttt{id} dan target, terdapat 17 fitur: 12 numerik, 3 kategorikal, dan 2 biner. Kolom \texttt{id} hanya berisi kode unik sehingga tidak dipakai sebagai fitur. Arti setiap kolom menurut deskripsi dataset di Kaggle tercantum pada Tabel~\ref{tab:atribut}.
 
 \begin{table}[htbp]
     \centering
@@ -102,8 +104,25 @@
         \toprule
         Kolom & Tipe & Keterangan \\
         \midrule
-        \texttt{is\_canceled} & Biner & Target: 1 jika pemesanan dibatalkan. \\
-        \TODO{kolom} & \TODO{tipe} & \TODO{arti kolom dari Kaggle} \\
+        \texttt{id} & String & Kode unik setiap pemesanan. \\
+        \texttt{num\_adults} & Numerik & Jumlah tamu dewasa. \\
+        \texttt{num\_children} & Numerik & Jumlah tamu anak. \\
+        \texttt{weekend\_nights} & Numerik & Jumlah malam akhir pekan (Sabtu atau Minggu) yang dipesan. \\
+        \texttt{weekday\_nights} & Numerik & Jumlah malam hari kerja (Senin sampai Jumat) yang dipesan. \\
+        \texttt{meal\_package} & Kategorikal & Paket makan: \texttt{Room Only}, \texttt{Breakfast}, \texttt{Half Board}, atau \texttt{Full Board}. \\
+        \texttt{needs\_parking} & Biner & 1 jika tamu membutuhkan tempat parkir. \\
+        \texttt{room\_category} & Kategorikal & Tipe kamar \texttt{Type A} sampai \texttt{Type G}. Hurufnya dianonimkan dan tidak menunjukkan urutan. \\
+        \texttt{days\_before\_arrival} & Numerik & Jumlah hari antara tanggal pemesanan dan tanggal kedatangan. \\
+        \texttt{arrival\_year} & Numerik & Tahun kedatangan. \\
+        \texttt{arrival\_month} & Numerik & Bulan kedatangan (1 sampai 12). \\
+        \texttt{arrival\_day} & Numerik & Tanggal kedatangan dalam bulan (1 sampai 31). \\
+        \texttt{booking\_channel} & Kategorikal & Kanal pemesanan: \texttt{Online Travel Agent}, \texttt{Offline Agent}, \texttt{Corporate}, \texttt{Airline}, atau \texttt{Complimentary}. \\
+        \texttt{is\_returning\_guest} & Biner & 1 jika tamu pernah menginap sebelumnya. \\
+        \texttt{prior\_cancellations} & Numerik & Jumlah pemesanan sebelumnya yang dibatalkan. \\
+        \texttt{prior\_completed\_bookings} & Numerik & Jumlah pemesanan sebelumnya yang tidak dibatalkan. \\
+        \texttt{nightly\_rate\_idr} & Numerik & Harga rata-rata per kamar per malam dalam Rupiah. Nilai 0 biasanya berarti menginap gratis. \\
+        \texttt{special\_requests} & Numerik & Jumlah permintaan khusus dari tamu. \\
+        \texttt{is\_canceled} & Biner & Target: 1 jika pemesanan dibatalkan. Hanya ada di \texttt{train.csv}. \\
         \bottomrule
     \end{tabularx}
     \caption{Atribut dataset.}
@@ -111,32 +130,102 @@
 \end{table}
 
 \subsection{Metrik Evaluasi}\label{sec:metrik}
-\TODO{Macro F1 sesuai Kaggle: rata-rata F1 kelas batal dan tidak batal. Tulis rumusnya dan alasan dipakai untuk memilih model.}
+Kompetisi Kaggle menilai submisi dengan Macro F1. Untuk setiap kelas $c\in\{0,1\}$, F1 dihitung dari precision $P_c$ dan recall $R_c$ kelas tersebut, lalu Macro F1 adalah rata-rata keduanya:
+\begin{equation}
+    F1_c=\frac{2P_cR_c}{P_c+R_c},\qquad \text{Macro F1}=\frac{F1_0+F1_1}{2}.
+    \label{eq:macro-f1}
+\end{equation}
+Kedua kelas berbobot sama, sehingga model yang hanya menebak kelas mayoritas mendapat skor rendah walaupun accuracy-nya tinggi. Karena itu, semua model dipilih berdasarkan Macro F1 pada data validation. Accuracy, precision, recall, dan F1 kelas batal tetap dilaporkan sebagai pembanding.
 
 \subsection{Pemahaman Data}\label{sec:eda}
-\TODO{Temuan EDA: distribusi target (67:33), missing values, duplikat, outlier, nilai janggal, hubungan fitur dengan target. Sertakan grafik dari \path{output/figures/eda/}.}
+Target tidak seimbang: 67,2\% pemesanan tidak dibatalkan dan 32,8\% dibatalkan. Gambar~\ref{fig:cancel-rate} memperlihatkan tingkat pembatalan untuk setiap nilai fitur kategorikal dan diskret, sedangkan Gambar~\ref{fig:numeric-dist} membandingkan distribusi fitur kontinu antara pemesanan yang batal dan tidak batal.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{cancel_rate_by_feature.png}
+    \caption{Tingkat pembatalan per nilai fitur pada data train.}
+    \label{fig:cancel-rate}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{numeric_dist_by_target.png}
+    \caption{Distribusi fitur kontinu berdasarkan target.}
+    \label{fig:numeric-dist}
+\end{figure}
+
+Temuan utama dari eksplorasi data adalah sebagai berikut.
+\begin{itemize}
+    \item \texttt{days\_before\_arrival} paling berhubungan dengan pembatalan (korelasi 0,44). Pemesanan 7 hari atau kurang sebelum kedatangan batal 9,6\%, sedangkan pemesanan lebih dari 180 hari sebelumnya batal 73,6\%.
+    \item Makin banyak \texttt{special\_requests}, makin jarang pemesanan dibatalkan: 43\% pada 0 permintaan, 14\% pada 2 permintaan, dan 0\% pada 3 permintaan atau lebih.
+    \item Beberapa kelompok hampir tidak pernah batal, yaitu kanal \texttt{Complimentary} (0\% dari 301 baris), tamu yang pernah menginap (1,5\%), tamu yang membutuhkan parkir (10,1\%), dan kanal \texttt{Corporate} (11,5\%). Kanal \texttt{Online Travel Agent} paling sering batal (36,4\%).
+    \item Pembatalan tertinggi terjadi pada bulan Juli (44,8\%) dan terendah pada Januari (2,6\%). Pembatalan tahun 2023 (14,7\%) jauh lebih rendah daripada 2024 (36,7\%). Data 2023 hanya mencakup Juli sampai Desember, tetapi pada bulan yang sama selisihnya tetap besar (14,7\% dan 40,3\%).
+    \item Pemesanan dengan harga per malam yang lebih tinggi sedikit lebih sering batal (korelasi 0,13), sedangkan pemesanan berharga 0 hampir semuanya tidak batal.
+\end{itemize}
+
+Pemeriksaan kualitas data menghasilkan temuan berikut.
+\begin{itemize}
+    \item Delapan kolom memiliki missing values dengan proporsi yang mirip di train dan test. Proporsi terbesar ada pada \texttt{num\_children} (11,1\%), \texttt{special\_requests} (9,1\%), dan \texttt{nightly\_rate\_idr} (7,5\%). Hanya kekosongan \texttt{special\_requests} yang berhubungan dengan target: baris yang kosong batal 40,8\%, di atas rata-rata 32,8\%.
+    \item Terdapat 64 baris duplikat (fitur dan target identik) dan 2 pasang baris dengan fitur sama tetapi label berbeda.
+    \item Nilai yang tampak janggal: 106 baris dengan \texttt{num\_adults} 0 (semuanya membawa anak atau jumlah anaknya kosong), 3 baris dengan \texttt{num\_children} 9 atau lebih, 64 baris dengan total malam 0, dan 413 baris dengan \texttt{nightly\_rate\_idr} 0. Sebanyak 267 dari 413 baris berharga 0 berasal dari kanal \texttt{Complimentary}. Tidak ada tanggal kedatangan yang tidak valid.
+    \item Menurut aturan IQR, \texttt{nightly\_rate\_idr} memiliki 1.144 outlier dengan nilai maksimum 9,2 juta, \texttt{days\_before\_arrival} 916 outlier, dan \texttt{prior\_completed\_bookings} 600 outlier.
+\end{itemize}
 
 % =====================================================================
 \clearpage
 \section{Pembahasan}
 \subsection{Cleaning dan Preprocessing}\label{sec:preprocessing}
 % Penanggung jawab: A, kecuali Feature Selection dan Dimensionality Reduction (C)
-\TODO{Ringkasan alur dan prinsip: semua statistik di-fit hanya pada data train. Sumber: tabel Ringkasan Keputusan di notebook.}
+Setiap langkah preprocessing ditentukan dari temuan pada Subbab~\ref{sec:eda}. Semua statistik yang dibutuhkan, seperti median, modus, batas clipping, mean, dan standar deviasi, dihitung dari data train saja, lalu diterapkan ke data validation dan test agar informasi dari keduanya tidak bocor ke proses training. Seluruh langkah disimpan di \path{src/preprocessing.py} agar dapat dipakai oleh semua model dan saat membuat submisi Kaggle.
 
 \subsubsection{Pembagian Data Train dan Validation}
-\TODO{Hapus duplikat sebelum split, split stratified 80:20 dengan seed 42.}
+Sebanyak 64 baris duplikat dihapus dari \texttt{train.csv} sebelum data dibagi, sehingga baris yang sama tidak muncul di train dan validation sekaligus. Data yang tersisa (27.309 baris) dibagi 80:20 secara stratified dengan \textit{seed} 42 menjadi 21.847 baris train dan 5.462 baris validation. Proporsi pemesanan batal sama di kedua bagian, yaitu 32,8\%. Baris duplikat di \texttt{test.csv} tidak dihapus karena setiap baris test harus diprediksi.
 
 \subsubsection{Penanganan Missing Values}
-\TODO{Median untuk numerik, modus untuk kategorikal dan biner, beserta alasannya.}
+Fitur numerik diisi dengan median train karena distribusinya miring (\textit{skewed}), sedangkan fitur kategorikal dan biner diisi dengan modus train. Tabel~\ref{tab:imputasi} menunjukkan nilai pengganti untuk setiap kolom. Baris yang kosong pada kolom-kolom ini memiliki tingkat pembatalan yang mendekati rata-rata, kecuali \texttt{special\_requests} yang ditangani tambahan pada bagian \textit{feature construction}.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l r l l@{}}
+        \toprule
+        Kolom & Missing di train & Strategi & Nilai pengganti \\
+        \midrule
+        \texttt{num\_children} & 2.457 & Median & 0 \\
+        \texttt{special\_requests} & 2.004 & Median & 0 \\
+        \texttt{nightly\_rate\_idr} & 1.596 & Median & 1.645.000 \\
+        \texttt{meal\_package} & 1.416 & Modus & \texttt{Breakfast} \\
+        \texttt{days\_before\_arrival} & 887 & Median & 58 \\
+        \texttt{needs\_parking} & 882 & Modus & 0 \\
+        \texttt{room\_category} & 811 & Modus & \texttt{Type B} \\
+        \texttt{num\_adults} & 648 & Median & 2 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Imputasi missing values pada data train (21.847 baris).}
+    \label{tab:imputasi}
+\end{table}
 
 \subsubsection{Penanganan Duplikat, Outlier, dan Data Error}
-\TODO{Duplikat, clip \texttt{nightly\_rate\_idr} di persentil 99, batas \texttt{num\_children}, nilai janggal yang dibiarkan.}
+Selain 64 duplikat persis, terdapat dua pasang baris dengan fitur sama tetapi label berbeda. Keduanya dibiarkan karena tidak ada dasar untuk memilih label yang benar.
+
+Outlier dipotong (\textit{clipping}) tanpa membuang baris (Gambar~\ref{fig:outlier}). \texttt{nightly\_rate\_idr} dipotong pada persentil 99 data train, yaitu Rp3.434.500, sehingga harga ekstrem hingga 9,2 juta tidak mendominasi perhitungan jarak dan skala. \texttt{num\_children} dibatasi maksimal 3 karena nilai 9 dan 10 hanya muncul pada 3 baris dan kemungkinan merupakan kesalahan input. \texttt{days\_before\_arrival} tidak dipotong karena nilai maksimumnya (448 hari) masih wajar, dan pemesanan lebih dari 180 hari sebelum kedatangan batal 73,6\%.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{outlier_boxplot.png}
+    \caption{Sebaran \texttt{nightly\_rate\_idr} dan \texttt{days\_before\_arrival} pada data train.}
+    \label{fig:outlier}
+\end{figure}
+
+Tidak ditemukan tipe data yang salah maupun tanggal yang tidak valid. Nilai yang tampak janggal dibiarkan karena masih masuk akal. Pemesanan dengan 0 orang dewasa tidak ada yang tercatat tanpa anak, total malam 0 kemungkinan pemesanan tanpa menginap (tingkat pembatalannya hanya 3,1\%), dan harga 0 berarti menginap gratis menurut deskripsi Kaggle.
 
 \subsubsection{Feature Construction}
-\TODO{Indikator kosong \texttt{special\_requests} beserta buktinya.}
+Satu fitur baru ditambahkan, yaitu penanda kosong untuk \texttt{special\_requests}. Pada data train, baris yang kosong batal 41,6\%, sedangkan baris yang terisi batal 31,9\%. Imputasi saja akan menghilangkan perbedaan ini, sehingga kekosongannya disimpan sebagai kolom biner tersendiri.
 
 \subsubsection{Feature Scaling dan Encoding}
-\TODO{Standardisasi numerik, one-hot encoding kategorikal, alasan pemilihannya.}
+Fitur numerik distandardisasi menjadi mean 0 dan standar deviasi 1 berdasarkan statistik train. Tanpa langkah ini, \texttt{nightly\_rate\_idr} yang bernilai jutaan akan mendominasi KNN dan SVM yang memakai jarak, serta memperlambat konvergensi Logistic Regression. Standardisasi dipilih daripada normalisasi ke rentang 0 sampai 1 karena lebih tahan terhadap nilai ekstrem yang tersisa. Fitur biner tidak di-scale karena sudah bernilai 0 atau 1.
+
+Tiga fitur kategorikal di-\textit{one-hot encode} dengan kategori yang dipelajari dari train. Ordinal encoding tidak dipakai karena kategorinya tidak berurutan; misalnya, huruf pada \texttt{room\_category} dianonimkan. Setiap kolom memiliki paling banyak tujuh kategori, sehingga jumlah kolom hasil encoding tetap kecil. Kategori pada data test yang tidak ada di train akan diabaikan, tetapi pada dataset ini tidak ada kategori seperti itu.
 
 \subsubsection{Feature Selection}
 % Penanggung jawab: C
@@ -147,20 +236,101 @@
 \TODO{Explained variance PCA dan keputusan dipakai atau tidak.}
 
 \subsubsection{Penanganan Class Imbalance}
-\TODO{Fungsi \texttt{resample()} dan alasan tidak dipakai (Macro F1 turun pada KNN).}
+Rasio kelas 67:33 tergolong ketidakseimbangan sedang. Fungsi \texttt{resample()} disediakan untuk data train, dengan dua mode: \texttt{'over'} menduplikasi baris kelas minoritas secara acak hingga jumlahnya sama dengan kelas mayoritas, sedangkan \texttt{'under'} membuang sebagian baris kelas mayoritas. Fungsi ini menerima DataFrame maupun array hasil pipeline.
+
+Pengaruh resampling diuji pada model KNN terbaik (Tabel~\ref{tab:resampling}). Kedua cara menaikkan recall kelas batal, tetapi precision turun lebih besar sehingga Macro F1 turun. Karena itu, data train tidak di-resampling. Ketidakseimbangan kelas dapat ditangani pada tahap modeling, misalnya dengan class weight atau pengaturan threshold.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l r r r r r@{}}
+        \toprule
+        Data train & Jumlah baris & Accuracy & Precision & Recall & Macro F1 \\
+        \midrule
+        Tanpa resampling & 21.847 & 0,854 & 0,815 & 0,717 & 0,829 \\
+        Oversampling & 29.384 & 0,827 & 0,699 & 0,827 & 0,811 \\
+        Undersampling & 14.310 & 0,825 & 0,690 & 0,845 & 0,811 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Pengaruh resampling pada KNN ($k=31$, \texttt{distance}, Manhattan). Precision dan recall untuk kelas batal.}
+    \label{tab:resampling}
+\end{table}
 
 \subsubsection{Pipeline Preprocessing}
-\TODO{Fungsi \texttt{build\_preprocessor()} dan format data untuk tiap model (DTL memakai data tanpa imputasi dan encoding).}
-% \lstinputlisting[caption={Pipeline preprocessing},label={lst:pipeline}]{src/preprocessing.py}
+Langkah imputasi, clipping, penanda kosong, standardisasi, dan encoding digabung dalam satu \texttt{ColumnTransformer} oleh fungsi \texttt{build\_preprocessor()} (Cuplikan~\ref{lst:pipeline}). Pipeline ini di-fit pada data train, lalu mengubah data validation dan test menjadi matriks 31 kolom tanpa nilai kosong. Tahap ini memakai scikit-learn karena batasan library hanya berlaku untuk implementasi algoritma \textit{from scratch} \cite{spesifikasi}, dan templat notebook mengizinkan scikit-learn pada tahap persiapan data. Clipping memakai kelas \texttt{ClipUpper} buatan sendiri agar batas atasnya, berupa angka tetap atau kuantil, dipelajari dari data train dan dapat digabung ke dalam pipeline.
+
+\begin{lstlisting}[caption={Pipeline preprocessing pada \texttt{build\_preprocessor()}},label={lst:pipeline}]
+plain_num = [c for c in NUM_COLS if c not in ('num_children', 'nightly_rate_idr')]
+return ColumnTransformer([
+    ('num', make_pipeline(SimpleImputer(strategy='median'), StandardScaler()), plain_num),
+    ('children', make_pipeline(SimpleImputer(strategy='median'), ClipUpper(value=3),
+                               StandardScaler()), ['num_children']),
+    ('rate', make_pipeline(SimpleImputer(strategy='median'), ClipUpper(q=0.99),
+                           StandardScaler()), ['nightly_rate_idr']),
+    ('requests_missing', MissingIndicator(features='all'), ['special_requests']),
+    ('bin', SimpleImputer(strategy='most_frequent'), BIN_COLS),
+    ('cat', make_pipeline(SimpleImputer(strategy='most_frequent'),
+                          OneHotEncoder(handle_unknown='ignore', sparse_output=False)), CAT_COLS),
+], verbose_feature_names_out=False)
+\end{lstlisting}
+
+KNN, Logistic Regression, dan SVM memakai keluaran pipeline ini. Decision Tree Learning memakai data dari \texttt{split\_xy()} tanpa imputasi dan encoding, karena algoritmanya harus menangani nilai kosong dan atribut kategorikal sendiri.
 
 % ---------------------------------------------------------------------
 \subsection{Implementasi Algoritma}\label{sec:implementasi}
-Setiap algoritma diimplementasikan \textit{from scratch} sebagai kelas dengan method \texttt{fit}, \texttt{predict}, \texttt{predict\_proba}, \texttt{save}, dan \texttt{load}. \TODO{Sebutkan pustaka yang dipakai di dalam kelas (NumPy).}
+Setiap algoritma diimplementasikan \textit{from scratch} sebagai kelas dengan method \texttt{fit}, \texttt{predict}, \texttt{predict\_proba}, \texttt{save}, dan \texttt{load}. Method \texttt{predict\_proba} mengembalikan peluang kelas batal untuk setiap baris. Perhitungan di dalam kelas hanya memakai NumPy, sedangkan \texttt{pickle} dari pustaka standar Python dipakai untuk menyimpan model.
 
 \subsubsection{K-Nearest Neighbors}
 % Penanggung jawab: A
-\TODO{Konsep KNN, metrik jarak (Euclidean, Manhattan, Minkowski), voting \texttt{uniform} dan \texttt{distance}, perhitungan per batch.}
-% \lstinputlisting[firstline=..,lastline=..,caption={Perhitungan jarak pada KNN},label={lst:knn-distance}]{src/models/knn.py}
+KNN tidak mempelajari parameter saat training. Method \texttt{fit} hanya menyimpan data train. Saat prediksi, untuk setiap baris $x$ dihitung jaraknya ke semua baris train, lalu diambil $k$ tetangga terdekat $N_k(x)$. Kelas KNN mendukung tiga metrik jarak:
+\begin{equation}
+    d_{\text{Euclidean}}(x,z)=\sqrt{\sum_{j}(x_j-z_j)^2},\quad
+    d_{\text{Manhattan}}(x,z)=\sum_{j}|x_j-z_j|,\quad
+    d_{\text{Minkowski}}(x,z)=\Big(\sum_{j}|x_j-z_j|^p\Big)^{1/p}.
+    \label{eq:knn-jarak}
+\end{equation}
+
+Peluang kelas batal dihitung dari voting tetangga dengan bobot $w_i$:
+\begin{equation}
+    \hat{P}(y=1\mid x)=\frac{\sum_{i\in N_k(x)} w_i\,y_i}{\sum_{i\in N_k(x)} w_i},
+    \label{eq:knn-vote}
+\end{equation}
+dengan $w_i=1$ untuk voting \texttt{uniform} dan $w_i=1/d(x,x_i)$ untuk voting \texttt{distance}. Pada voting \texttt{distance}, jika ada tetangga yang berjarak 0, hanya tetangga tersebut yang dihitung, seperti perilaku scikit-learn. Prediksi bernilai 1 jika $\hat{P}(y=1\mid x)$ lebih besar dari threshold, yang secara bawaan 0,5. Jika peluangnya tepat 0,5, prediksinya 0, sama dengan scikit-learn yang memilih label terkecil.
+
+Jarak ke seluruh data train dihitung per \textit{batch} 500 baris agar memori tetap terkendali, karena matriks jarak penuh untuk 5.462 baris validation dan 21.847 baris train membutuhkan hampir 1 GB. Untuk Euclidean, jarak dihitung dengan identitas $\lVert a-b\rVert^2=\lVert a\rVert^2+\lVert b\rVert^2-2\,a\cdot b$, sehingga bagian terberatnya menjadi satu perkalian matriks. Sisa pembulatan \textit{floating point} di bawah $10^{-9}$ dibulatkan ke 0 agar baris identik tetap berjarak 0. Manhattan dan Minkowski tidak memiliki identitas serupa, sehingga jaraknya dijumlahkan per fitur ke dalam satu buffer yang dipakai ulang (Cuplikan~\ref{lst:knn-distance}). Indeks $k$ tetangga terdekat diambil dengan \texttt{np.argpartition}, yang tidak perlu mengurutkan seluruh baris jarak.
+
+\begin{lstlisting}[caption={Perhitungan jarak pada \texttt{KNN.\_distances}},label={lst:knn-distance}]
+if self.metric == 'euclidean':
+    sq = (Xb ** 2).sum(1)[:, None] + self.sq_norm_[None, :] - 2 * Xb @ self.X_.T
+    sq[sq < 1e-9] = 0
+    return np.sqrt(sq)
+p = 1 if self.metric == 'manhattan' else self.p
+dist = np.zeros((len(Xb), len(self.X_)))
+diff = np.empty_like(dist)
+for j in range(Xb.shape[1]):
+    np.subtract(Xb[:, j, None], self.X_[None, :, j], out=diff)
+    np.abs(diff, out=diff)
+    if p != 1:
+        np.power(diff, p, out=diff)
+    dist += diff
+return dist if p == 1 else dist ** (1 / p)
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Voting tetangga pada \texttt{KNN.predict\_proba}},label={lst:knn-vote}]
+dist = self._distances(X[start:start + self.batch_size])
+idx = np.argpartition(dist, self.k - 1, axis=1)[:, :self.k]
+near = np.take_along_axis(dist, idx, axis=1)
+if self.weights == 'distance':
+    with np.errstate(divide='ignore'):
+        w = 1.0 / near
+    exact = near == 0
+    w = np.where(exact.any(1, keepdims=True), exact.astype(float), w)
+else:
+    w = np.ones_like(near)
+proba[start:start + self.batch_size] = (w * self.y_[idx]).sum(1) / w.sum(1)
+\end{lstlisting}
+
+Kelas ini juga memvalidasi masukan. Nilai \texttt{metric} dan \texttt{weights} yang tidak dikenal, label selain 0 dan 1, $k$ di luar rentang 1 sampai jumlah data train, serta masukan yang mengandung NaN ditolak dengan pesan kesalahan.
 
 \subsubsection{Decision Tree Learning (C4.5)}
 % Penanggung jawab: B
@@ -179,14 +349,25 @@ Setiap algoritma diimplementasikan \textit{from scratch} sebagai kelas dengan me
 \TODO{Prior, likelihood, Laplace smoothing, log-probability, diskretisasi fitur numerik.}
 
 \subsubsection{Penyimpanan dan Pemuatan Model}
-\TODO{Cara \texttt{save} dan \texttt{load} (pickle) dan pengecekan prediksi sama setelah load.}
+Method \texttt{save(path)} menyimpan seluruh objek model, termasuk hyperparameter dan atribut hasil training, ke sebuah berkas dengan \texttt{pickle}. Method kelas \texttt{load(path)} membaca berkas tersebut dan mengembalikan objek yang siap dipakai untuk prediksi tanpa training ulang. Notebook menyimpan setiap model ke \path{output/models/}, memuatnya kembali, lalu memeriksa bahwa prediksi model hasil muat sama dengan model aslinya. Untuk KNN, berkas berisi seluruh data train (sekitar 5,8 MB) karena KNN menyimpan data tersebut sebagai modelnya.
 
 % ---------------------------------------------------------------------
 \subsection{Hasil dan Analisis}\label{sec:hasil}
-\TODO{Semua angka diambil dari data validation dengan Macro F1 sebagai metrik utama.}
+Semua angka pada bagian ini dihitung pada data validation (5.462 baris) dengan Macro F1 sebagai metrik utama.
 
 \subsubsection{Tuning Hyperparameter}
-\TODO{Grid yang dicoba dan hasil terbaik per algoritma.}
+\paragraph{KNN.} Grid yang dicoba adalah $k\in\{1,3,5,7,9,11,15,21,31,41,51\}$ dengan voting \texttt{uniform} dan \texttt{distance}, memakai jarak Euclidean karena paling cepat dihitung. Konfigurasi terbaik kemudian diuji ulang dengan jarak Manhattan. Hasilnya ditunjukkan pada Gambar~\ref{fig:knn-tuning}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.7\textwidth]{knn_macro_f1_vs_k.png}
+    \caption{Macro F1 KNN terhadap $k$ untuk kedua cara voting (jarak Euclidean).}
+    \label{fig:knn-tuning}
+\end{figure}
+
+Voting \texttt{distance} lebih baik daripada \texttt{uniform} untuk semua $k>1$. Dengan \texttt{uniform}, Macro F1 tertinggi adalah 0,807 pada $k=7$, lalu turun hingga 0,791 pada $k=51$ karena tetangga yang jauh tetap mendapat suara penuh. Dengan \texttt{distance}, Macro F1 bertahan di 0,820 sampai 0,825 karena suara tetangga yang jauh mengecil. Nilai $k$ antara 7 dan 31 memberi hasil yang hampir sama. $k=31$ terpilih karena Macro F1-nya paling tinggi, walaupun selisihnya dengan $k=11$ hanya 0,0002, dan nilainya turun kembali setelah $k=31$. Pada $k=31$, jarak Manhattan sedikit lebih baik daripada Euclidean (Macro F1 0,829 dan 0,825). Model akhir KNN memakai $k=31$, voting \texttt{distance}, dan jarak Manhattan.
+
+\TODO{Grid dan hasil tuning DTL, Logistic Regression, SVM, dan Naive Bayes (B, C, D, E).}
 
 \subsubsection{Perbandingan dengan scikit-learn}
 \begin{table}[htbp]
@@ -196,8 +377,8 @@ Setiap algoritma diimplementasikan \textit{from scratch} sebagai kelas dengan me
         \toprule
         Algoritma & Implementasi & Accuracy & F1 batal & Macro F1 & Waktu (s) \\
         \midrule
-        KNN & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+        KNN & From scratch & 0,854 & 0,763 & 0,829 & 14,0 \\
+            & scikit-learn & 0,854 & 0,763 & 0,829 & 0,7 \\
         DTL & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
             & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
         Logistic Regression & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
@@ -211,7 +392,11 @@ Setiap algoritma diimplementasikan \textit{from scratch} sebagai kelas dengan me
     \caption{Perbandingan implementasi \textit{from scratch} dan scikit-learn pada data validation.}
     \label{tab:perbandingan-sklearn}
 \end{table}
-\TODO{Analisis per algoritma: kenapa hasilnya sama atau berbeda, dan kenapa waktunya berbeda. Sertakan visualisasi.}
+Waktu pada Tabel~\ref{tab:perbandingan-sklearn} mencakup \texttt{fit} dan \texttt{predict} pada data validation, sehingga dapat sedikit berbeda setiap kali dijalankan.
+
+\paragraph{KNN.} KNN \textit{from scratch} dibandingkan dengan \texttt{KNeighborsClassifier} pada parameter yang sama ($k=31$, \texttt{distance}, Manhattan). Prediksi keduanya identik pada seluruh 5.462 baris validation, sehingga semua metriknya sama. Kesamaan ini juga diperiksa pada kombinasi lain, yaitu Euclidean, Manhattan, dan Minkowski ($p=3$) dengan kedua cara voting. Nilai \texttt{predict\_proba} dapat berbeda pada sebagian kecil baris ketika beberapa tetangga memiliki jarak yang persis sama di batas ke-$k$, karena tetangga yang terpilih dapat berbeda. Perbedaan ini tidak mengubah label prediksi. Implementasi \textit{from scratch} sekitar 20 kali lebih lambat karena menghitung jarak ke seluruh data train secara \textit{brute force} dengan NumPy, sedangkan scikit-learn memakai rutin yang sudah dioptimasi.
+
+\TODO{Analisis DTL, Logistic Regression, SVM, dan Naive Bayes (B, C, D, E).}
 
 \subsubsection{Perbandingan Antaralgoritma}
 \TODO{Model terbaik berdasarkan Macro F1, confusion matrix, kelebihan dan kekurangan tiap model pada dataset ini.}
@@ -223,7 +408,42 @@ Setiap algoritma diimplementasikan \textit{from scratch} sebagai kelas dengan me
 \subsection{Bonus}\label{sec:bonus}
 \subsubsection{Cost-Sensitive Classification}
 % Penanggung jawab: A
-\TODO{Biaya $2\cdot FP + FN$, pencarian threshold pada \texttt{predict\_proba}, perbandingan threshold 0,5 dan threshold optimal, analisis trade-off.}
+\textit{False positive} (pemesanan diprediksi batal padahal tamu datang) dapat membuat penginapan \textit{overbooked}, sehingga dianggap dua kali lebih mahal daripada \textit{false negative} (pemesanan diprediksi tidak batal padahal dibatalkan) \cite{spesifikasi}. Total biaya yang diminimalkan adalah
+\begin{equation}
+    \text{Biaya}=2\cdot FP+FN.
+    \label{eq:biaya}
+\end{equation}
+
+Penanganannya adalah menggeser threshold pada \texttt{predict\_proba} tanpa melatih ulang model. Pemesanan diprediksi batal hanya jika peluangnya melebihi threshold $t$. Jika peluang yang dihasilkan model terkalibrasi, memprediksi batal hanya menguntungkan ketika biaya harapan $FP$ lebih kecil dari biaya harapan $FN$, yaitu $2(1-\hat{P})<\hat{P}$, sehingga threshold optimal secara teori adalah $t=2/3$. Threshold dicari pada rentang 0,05 sampai 0,95 dengan langkah 0,01 menggunakan model KNN terbaik. Hasilnya ditunjukkan pada Gambar~\ref{fig:cost} dan Tabel~\ref{tab:cost}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.7\textwidth]{knn_cost_vs_threshold.png}
+    \caption{Biaya $2\cdot FP+FN$ KNN terhadap threshold pada data validation.}
+    \label{fig:cost}
+\end{figure}
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l r r r r@{}}
+        \toprule
+        Threshold & FP & FN & Biaya & Macro F1 \\
+        \midrule
+        0,50 (bawaan) & 291 & 506 & 1.088 & 0,829 \\
+        0,64 (optimal) & 123 & 736 & 982 & 0,801 \\
+        0,67 (teori) & 92 & 807 & 991 & 0,787 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Perbandingan threshold pada KNN ($k=31$, \texttt{distance}, Manhattan).}
+    \label{tab:cost}
+\end{table}
+
+Threshold dengan biaya terkecil adalah 0,64. Biaya turun dari 1.088 menjadi 982, atau sekitar 10\%. Jumlah \textit{false positive} turun dari 291 menjadi 123, sedangkan \textit{false negative} naik dari 506 menjadi 736. Dengan threshold yang lebih tinggi, pemesanan baru diprediksi batal jika peluangnya cukup besar. Risiko \textit{overbooking} berkurang, tetapi lebih banyak pembatalan yang tidak terdeteksi.
+
+Threshold optimal dekat dengan nilai teori 2/3. Kurva biaya cukup datar antara 0,60 dan 0,70 (biaya 982 sampai 1.027), sehingga threshold di rentang tersebut memberi hasil yang mirip. Macro F1 turun dari 0,829 menjadi 0,801 karena lebih banyak pemesanan batal yang terlewat. Karena Kaggle menilai dengan Macro F1, submisi sebaiknya tetap memakai threshold 0,5, sedangkan threshold 0,64 dipakai jika tujuannya meminimalkan biaya. Threshold dipilih dan dinilai pada data validation yang sama, sehingga penghematan 10\% kemungkinan sedikit optimistis. Selain menggeser threshold, biaya juga dapat dimasukkan saat training, misalnya dengan class weight pada Logistic Regression dan SVM atau bobot sampel pada DTL.
+
+\TODO{Jika model terbaik bukan KNN, ulangi analisis ini dengan \texttt{threshold\_report()} pada model terbaik.}
 
 \subsubsection{Visualisasi Decision Tree}
 % Penanggung jawab: B
@@ -261,7 +481,7 @@ Setiap algoritma diimplementasikan \textit{from scratch} sebagai kelas dengan me
         \toprule
         \textbf{Nama Lengkap} & \textbf{NIM} & \textbf{Tugas/Kontribusi} \\
         \midrule
-        \TODO{Nama A} & \TODO{NIM} & EDA, pipeline preprocessing, KNN, \textit{cost-sensitive classification}. \\
+        Neswa Eka Anggara & 13524136 & EDA, pipeline preprocessing, KNN, \textit{cost-sensitive classification}. \\
         \TODO{Nama B} & \TODO{NIM} & Modul evaluasi, Decision Tree Learning (C4.5), visualisasi tree. \\
         \TODO{Nama C} & \TODO{NIM} & Logistic Regression, feature selection, dimensionality reduction, kontur log-loss. \\
         \TODO{Nama D} & \TODO{NIM} & Support Vector Machine, visualisasi SVM. \\
