@@ -81,13 +81,13 @@ class NaiveBayes:
             jll[seen] += log_prob[:, codes[seen]].T
         return jll
 
-    def predict_probs(self, X):
+    def predict_proba(self, X):
         jll = self.joint_log_likelihood(X)
         # P(1|x) = exp(J1 - log(e^J0 + e^J1))
         return np.exp(jll[:, 1] - np.logaddexp(jll[:, 0], jll[:, 1]))
 
     def predict(self, X, threshold=0.5): 
-        return (self.predict_probs(X) > threshold).astype(int)
+        return (self.predict_proba(X) > threshold).astype(int)
 
     def save(self, path):
         with open(path, 'wb') as f:
