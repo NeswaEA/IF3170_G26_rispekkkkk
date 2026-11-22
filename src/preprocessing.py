@@ -1,6 +1,9 @@
 import numpy as np
+import pandas as pd
 from sklearn.base import BaseEstimator, OneToOneFeatureMixin, TransformerMixin
 from sklearn.compose import ColumnTransformer
+from sklearn.decomposition import PCA
+from sklearn.feature_selection import SelectKBest, mutual_info_classif
 from sklearn.impute import MissingIndicator, SimpleImputer
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
@@ -52,9 +55,31 @@ class ClipUpper(OneToOneFeatureMixin, BaseEstimator, TransformerMixin):
         return np.minimum(np.asarray(X, dtype=float), self.upper_)
 
 
-def build_preprocessor():
+# skor MI per fitur
+def mi_scores(X, y, random_state=42):
+    X = np.asarray(X, dtype=float)
+    discrete = np.array([np.isin(np.unique(col), (0, 1)).all() for col in X.T])
+    return mutual_info_classif(X, y, discrete_features=discrete, random_state=random_state)
+
+
+# tabel MI & korelasi ke target
+def feature_relevance(X, y, feature_names, random_state=42):
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=float)
+    corr = [np.corrcoef(col, y)[0, 1] if col.std() > 0 else 0.0 for col in X.T]
+    return pd.DataFrame({'mi': mi_scores(X, y, random_state), 'corr': corr},
+                        index=feature_names).sort_values('mi', ascending=False)
+
+
+# score_func SelectKBest
+def _mi_score_func(X, y):
+    return mi_scores(X, y, random_state=42)
+
+
+# opsi select_k (top-k MI) & pca, fit pake y
+def build_preprocessor(select_k=None, pca=None, random_state=42):
     plain_num = [c for c in NUM_COLS if c not in ('num_children', 'nightly_rate_idr')]
-    return ColumnTransformer([
+    base = ColumnTransformer([
         ('num', make_pipeline(SimpleImputer(strategy='median'), StandardScaler()), plain_num),
         ('children', make_pipeline(SimpleImputer(strategy='median'), ClipUpper(value=3), StandardScaler()),
          ['num_children']),
@@ -65,3 +90,11 @@ def build_preprocessor():
         ('cat', make_pipeline(SimpleImputer(strategy='most_frequent'),
                               OneHotEncoder(handle_unknown='ignore', sparse_output=False)), CAT_COLS),
     ], verbose_feature_names_out=False)
+    if select_k is None and pca is None:
+        return base
+    steps = [base]
+    if select_k is not None:
+        steps.append(SelectKBest(_mi_score_func, k=select_k))
+    if pca is not None:
+        steps.append(PCA(n_components=pca, random_state=random_state))
+    return make_pipeline(*steps)
