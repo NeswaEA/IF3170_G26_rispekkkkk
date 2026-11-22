@@ -20,7 +20,7 @@ IF3170_G26_rispekkkkk/
 Butuh Python 3 dan library berikut:
 
 ```bash
-pip install numpy pandas matplotlib scikit-learn jupyter
+pip install -r requirements.txt
 ```
 
 Notebook diuji dengan Python 3.14, NumPy 2.5, pandas 3.1, matplotlib 3.11, dan scikit-learn 1.9.
