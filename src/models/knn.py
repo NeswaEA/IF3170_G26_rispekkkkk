@@ -4,7 +4,7 @@ import numpy as np
 
 
 class KNN:
-    def __init__(self, k=5, metric='euclidean', p=2, weights='uniform', batch_size=500):
+    def __init__(self, k=5, metric='euclidean', p=2, weights='uniform', batch_size=500, feature_weights=None):
         assert metric in ('euclidean', 'manhattan', 'minkowski'), f'metric tidak dikenal: {metric}'
         assert weights in ('uniform', 'distance'), f'weights tidak dikenal: {weights}'
         self.k = k
@@ -12,12 +12,22 @@ class KNN:
         self.p = p
         self.weights = weights
         self.batch_size = batch_size
+        # pengali skala tiap fitur sebelum jarak dihitung; None berarti semua fitur berbobot 1
+        self.feature_weights = feature_weights
+
+    def _scale(self, X):
+        X = np.asarray(X, dtype=float)
+        assert not np.isnan(X).any(), 'X mengandung NaN, jalankan preprocessing dulu'
+        if self.feature_weights is None:
+            return X
+        fw = np.asarray(self.feature_weights, dtype=float)
+        assert fw.shape == (X.shape[1],) and (fw > 0).all(), 'feature_weights harus positif, satu per fitur'
+        return X * fw
 
     def fit(self, X, y):
         y = np.asarray(y)
         assert set(np.unique(y)) <= {0, 1}, 'KNN hanya untuk label biner 0/1'
-        self.X_ = np.asarray(X, dtype=float)
-        assert not np.isnan(self.X_).any(), 'X mengandung NaN, jalankan preprocessing dulu'
+        self.X_ = self._scale(X)
         assert 1 <= self.k <= len(self.X_), f'k harus antara 1 dan {len(self.X_)}'
         self.y_ = y.astype(int)
         self.sq_norm_ = (self.X_ ** 2).sum(1)
@@ -40,8 +50,7 @@ class KNN:
         return dist if p == 1 else dist ** (1 / p)
 
     def predict_proba(self, X):
-        X = np.asarray(X, dtype=float)
-        assert not np.isnan(X).any(), 'X mengandung NaN, jalankan preprocessing dulu'
+        X = self._scale(X)
         proba = np.empty(len(X))
         for start in range(0, len(X), self.batch_size):
             dist = self._distances(X[start:start + self.batch_size])
