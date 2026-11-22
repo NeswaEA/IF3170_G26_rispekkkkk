@@ -1,3 +1,7 @@
 data/*
 !data/.gitkeep
 __pycache__/
+output/models/
+output/figures/
+.venv/
+docs/.texbuild/

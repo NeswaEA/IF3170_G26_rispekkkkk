@@ -1,17 +1,9 @@
-"""Pipeline preprocessing data pemesanan penginapan.
-
-Alasan tiap langkah ada di tabel Ringkasan Keputusan pada main.ipynb.
-Semua statistik dipelajari dari train lewat fit(), lalu dipakai untuk validation dan test lewat transform().
-
-    X_train, y_train = split_xy(train_set)
-    preprocessor = build_preprocessor().fit(X_train)
-    X_val_prep = preprocessor.transform(X_val)   # np.ndarray float, tanpa NaN
-
-DTL memakai X dari split_xy() langsung, tanpa imputasi dan encoding.
-"""
 import numpy as np
+import pandas as pd
 from sklearn.base import BaseEstimator, OneToOneFeatureMixin, TransformerMixin
 from sklearn.compose import ColumnTransformer
+from sklearn.decomposition import PCA
+from sklearn.feature_selection import SelectKBest, mutual_info_classif
 from sklearn.impute import MissingIndicator, SimpleImputer
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
@@ -69,20 +61,29 @@ def engineer_features(df):
 
 
 def remove_duplicates(df):
-    """Hapus baris yang fitur dan targetnya identik (kolom id diabaikan). Hanya untuk data train."""
     return df.drop_duplicates(subset=FEATURES + [TARGET]).reset_index(drop=True)
 
 
 def split_xy(df, with_engineered=False):
-    """Pisahkan fitur dan target. Untuk test.csv (tanpa target), y bernilai None."""
     y = df[TARGET].to_numpy() if TARGET in df else None
     cols = ALL_FEATURES if with_engineered else FEATURES
     return df[cols].copy(), y
 
 
-class ClipUpper(OneToOneFeatureMixin, BaseEstimator, TransformerMixin):
-    """Potong nilai di atas batas: angka tetap (value) atau kuantil train (q)."""
+def resample(X, y, method='over', seed=42):
+    assert method in ('over', 'under'), f'method tidak dikenal: {method}'
+    y = np.asarray(y)
+    rng = np.random.default_rng(seed)
+    classes, counts = np.unique(y, return_counts=True)
+    target = counts.max() if method == 'over' else counts.min()
+    idx = np.concatenate([rng.choice(np.flatnonzero(y == c), target, replace=method == 'over' and n < target)
+                          for c, n in zip(classes, counts)])
+    rng.shuffle(idx)
+    X_res = X.iloc[idx].reset_index(drop=True) if hasattr(X, 'iloc') else np.asarray(X)[idx]
+    return X_res, y[idx]
 
+
+class ClipUpper(OneToOneFeatureMixin, BaseEstimator, TransformerMixin):
     def __init__(self, value=None, q=None):
         self.value = value
         self.q = q
@@ -98,18 +99,46 @@ class ClipUpper(OneToOneFeatureMixin, BaseEstimator, TransformerMixin):
         return np.minimum(np.asarray(X, dtype=float), self.upper_)
 
 
-def build_preprocessor():
-    """Pipeline untuk model yang butuh input numerik lengkap (KNN, Logistic Regression, SVM)."""
+# skor MI per fitur
+def mi_scores(X, y, random_state=42):
+    X = np.asarray(X, dtype=float)
+    discrete = np.array([np.isin(np.unique(col), (0, 1)).all() for col in X.T])
+    return mutual_info_classif(X, y, discrete_features=discrete, random_state=random_state)
+
+
+# tabel MI & korelasi ke target
+def feature_relevance(X, y, feature_names, random_state=42):
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=float)
+    corr = [np.corrcoef(col, y)[0, 1] if col.std() > 0 else 0.0 for col in X.T]
+    return pd.DataFrame({'mi': mi_scores(X, y, random_state), 'corr': corr},
+                        index=feature_names).sort_values('mi', ascending=False)
+
+
+# score_func SelectKBest
+def _mi_score_func(X, y):
+    return mi_scores(X, y, random_state=42)
+
+
+# opsi select_k (top-k MI) & pca, fit pake y
+def build_preprocessor(select_k=None, pca=None, random_state=42):
     plain_num = [c for c in NUM_COLS if c not in ('num_children', 'nightly_rate_idr')]
-    return ColumnTransformer([
+    base = ColumnTransformer([
         ('num', make_pipeline(SimpleImputer(strategy='median'), StandardScaler()), plain_num),
         ('children', make_pipeline(SimpleImputer(strategy='median'), ClipUpper(value=3), StandardScaler()),
          ['num_children']),
         ('rate', make_pipeline(SimpleImputer(strategy='median'), ClipUpper(q=0.99), StandardScaler()),
          ['nightly_rate_idr']),
-        # kekosongan special_requests berasosiasi dengan pembatalan, jadi disimpan sebagai kolom 0/1
         ('requests_missing', MissingIndicator(features='all'), ['special_requests']),
         ('bin', SimpleImputer(strategy='most_frequent'), BIN_COLS),
         ('cat', make_pipeline(SimpleImputer(strategy='most_frequent'),
                               OneHotEncoder(handle_unknown='ignore', sparse_output=False)), CAT_COLS),
     ], verbose_feature_names_out=False)
+    if select_k is None and pca is None:
+        return base
+    steps = [base]
+    if select_k is not None:
+        steps.append(SelectKBest(_mi_score_func, k=select_k))
+    if pca is not None:
+        steps.append(PCA(n_components=pca, random_state=random_state))
+    return make_pipeline(*steps)

@@ -38,7 +38,8 @@ def get_stratified_kfold(n_splits=5, shuffle=True, seed=SEED):
 #  2. METRIK EVALUASI
 
 def kaggle_metric(y_true, y_pred):
-    return f1_score(y_true, y_pred, average='binary', zero_division=0)
+    """Metrik resmi kompetisi Kaggle: Macro F1-Score."""
+    return f1_score(y_true, y_pred, average='macro', zero_division=0)
 
 
 def calculate_metrics(y_true, y_pred, y_prob=None):
