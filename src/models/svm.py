@@ -14,7 +14,7 @@ class SVM:
         tol=1e-3,
         max_passes=10,
         max_iter=1000,
-        max_samples=None,
+        max_samples=5000,
         batch_size=1024,
         random_state=42,
     ):
@@ -210,11 +210,14 @@ class SVM:
         return 1.0 / (1.0 + np.exp(-scores))
 
     def save(self, path):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb") as f:
+        path_str = str(path)
+        parent = os.path.dirname(path_str)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(path_str, "wb") as f:
             pickle.dump(self, f)
 
     @classmethod
     def load(cls, path):
-        with open(path, "rb") as f:
+        with open(str(path), "rb") as f:
             return pickle.load(f)
