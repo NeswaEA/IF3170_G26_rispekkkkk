@@ -524,7 +524,10 @@ class C45Classifier:
         return total
 
 
-    def predict(self, X):
+    def predict(self, X, threshold=None):
+        if threshold is not None:
+            return (self.predict_proba(X) >= threshold).astype(int)
+
         if hasattr(X, 'values'):
             X = X.values
         X = np.array(X, dtype=object)
