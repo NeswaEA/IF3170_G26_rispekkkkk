@@ -69,7 +69,7 @@ def plot_svm_kernels_2d(
     fig.suptitle(suptitle, fontsize=14, fontweight="bold", y=1.02)
 
     for ax, (title, params) in zip(axes, configs):
-        clf = SVM(**params, max_passes=15, max_iter=1500, random_state=random_state)
+        clf = SVM(**params, max_samples=None, max_passes=15, max_iter=1500, random_state=random_state)
         clf.fit(X_2d, y_sub)
 
         Z = clf.decision_function(grid).reshape(xx.shape)
