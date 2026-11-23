@@ -247,12 +247,12 @@ Pengaruh resampling diuji pada model KNN terbaik (Tabel~\ref{tab:resampling}). K
         \toprule
         Data train & Jumlah baris & Accuracy & Precision & Recall & Macro F1 \\
         \midrule
-        Tanpa resampling & 21.847 & 0,854 & 0,815 & 0,717 & 0,829 \\
-        Oversampling & 29.384 & 0,827 & 0,699 & 0,827 & 0,811 \\
-        Undersampling & 14.310 & 0,825 & 0,690 & 0,845 & 0,811 \\
+        Tanpa resampling & 21.847 & 0,865 & 0,823 & 0,747 & 0,843 \\
+        Oversampling & 29.384 & 0,839 & 0,716 & 0,844 & 0,825 \\
+        Undersampling & 14.310 & 0,833 & 0,703 & 0,846 & 0,819 \\
         \bottomrule
     \end{tabular}
-    \caption{Pengaruh resampling pada KNN ($k=31$, \texttt{distance}, Manhattan). Precision dan recall untuk kelas batal.}
+    \caption{Pengaruh resampling pada model akhir KNN (Subbab~\ref{sec:hasil}). Precision dan recall untuk kelas batal.}
     \label{tab:resampling}
 \end{table}
 
@@ -297,6 +297,13 @@ Peluang kelas batal dihitung dari voting tetangga dengan bobot $w_i$:
 \end{equation}
 dengan $w_i=1$ untuk voting \texttt{uniform} dan $w_i=1/d(x,x_i)$ untuk voting \texttt{distance}. Pada voting \texttt{distance}, jika ada tetangga yang berjarak 0, hanya tetangga tersebut yang dihitung, seperti perilaku scikit-learn. Prediksi bernilai 1 jika $\hat{P}(y=1\mid x)$ lebih besar dari threshold, yang secara bawaan 0,5. Jika peluangnya tepat 0,5, prediksinya 0, sama dengan scikit-learn yang memilih label terkecil.
 
+Kelas KNN juga menerima parameter \texttt{feature\_weights}, yaitu satu pengali positif $c_j$ untuk setiap fitur. Setiap kolom dikalikan dengan pengalinya sebelum jarak dihitung, baik saat \texttt{fit} maupun saat prediksi, sehingga jarak Manhattan menjadi
+\begin{equation}
+    d_{\text{Manhattan}}^{c}(x,z)=\sum_{j}c_j\,|x_j-z_j|.
+    \label{eq:knn-bobot}
+\end{equation}
+Fitur dengan pengali lebih besar lebih menentukan siapa tetangga terdekat. Jika \texttt{feature\_weights} tidak diisi, semua fitur berbobot 1.
+
 Jarak ke seluruh data train dihitung per \textit{batch} 500 baris agar memori tetap terkendali, karena matriks jarak penuh untuk 5.462 baris validation dan 21.847 baris train membutuhkan hampir 1 GB. Untuk Euclidean, jarak dihitung dengan identitas $\lVert a-b\rVert^2=\lVert a\rVert^2+\lVert b\rVert^2-2\,a\cdot b$, sehingga bagian terberatnya menjadi satu perkalian matriks. Sisa pembulatan \textit{floating point} di bawah $10^{-9}$ dibulatkan ke 0 agar baris identik tetap berjarak 0. Manhattan dan Minkowski tidak memiliki identitas serupa, sehingga jaraknya dijumlahkan per fitur ke dalam satu buffer yang dipakai ulang (Cuplikan~\ref{lst:knn-distance}). Indeks $k$ tetangga terdekat diambil dengan \texttt{np.argpartition}, yang tidak perlu mengurutkan seluruh baris jarak.
 
 \begin{lstlisting}[caption={Perhitungan jarak pada \texttt{KNN.\_distances}},label={lst:knn-distance}]
@@ -330,7 +337,7 @@ else:
 proba[start:start + self.batch_size] = (w * self.y_[idx]).sum(1) / w.sum(1)
 \end{lstlisting}
 
-Kelas ini juga memvalidasi masukan. Nilai \texttt{metric} dan \texttt{weights} yang tidak dikenal, label selain 0 dan 1, $k$ di luar rentang 1 sampai jumlah data train, serta masukan yang mengandung NaN ditolak dengan pesan kesalahan.
+Kelas ini juga memvalidasi masukan. Nilai \texttt{metric} dan \texttt{weights} yang tidak dikenal, \texttt{feature\_weights} yang tidak positif atau jumlahnya tidak sama dengan jumlah fitur, label selain 0 dan 1, $k$ di luar rentang 1 sampai jumlah data train, serta masukan yang mengandung NaN ditolak dengan pesan kesalahan.
 
 \subsubsection{Decision Tree Learning (C4.5)}
 % Penanggung jawab: B
@@ -418,7 +425,13 @@ Semua angka pada bagian ini dihitung pada data validation (5.462 baris) dengan M
     \label{fig:knn-tuning}
 \end{figure}
 
-Voting \texttt{distance} lebih baik daripada \texttt{uniform} untuk semua $k>1$. Dengan \texttt{uniform}, Macro F1 tertinggi adalah 0,807 pada $k=7$, lalu turun hingga 0,791 pada $k=51$ karena tetangga yang jauh tetap mendapat suara penuh. Dengan \texttt{distance}, Macro F1 bertahan di 0,820 sampai 0,825 karena suara tetangga yang jauh mengecil. Nilai $k$ antara 7 dan 31 memberi hasil yang hampir sama. $k=31$ terpilih karena Macro F1-nya paling tinggi, walaupun selisihnya dengan $k=11$ hanya 0,0002, dan nilainya turun kembali setelah $k=31$. Pada $k=31$, jarak Manhattan sedikit lebih baik daripada Euclidean (Macro F1 0,829 dan 0,825). Model akhir KNN memakai $k=31$, voting \texttt{distance}, dan jarak Manhattan.
+Voting \texttt{distance} lebih baik daripada \texttt{uniform} untuk semua $k>1$. Dengan \texttt{uniform}, Macro F1 tertinggi adalah 0,807 pada $k=7$, lalu turun hingga 0,791 pada $k=51$ karena tetangga yang jauh tetap mendapat suara penuh. Dengan \texttt{distance}, Macro F1 bertahan di 0,820 sampai 0,825 karena suara tetangga yang jauh mengecil. Nilai $k$ antara 7 dan 31 memberi hasil yang hampir sama. $k=31$ terpilih karena Macro F1-nya paling tinggi, walaupun selisihnya dengan $k=11$ hanya 0,0002, dan nilainya turun kembali setelah $k=31$. Pada $k=31$, jarak Manhattan sedikit lebih baik daripada Euclidean (Macro F1 0,829 dan 0,825).
+
+Setelah itu, fitur diberi bobot sesuai Persamaan~\ref{eq:knn-bobot}. \texttt{days\_before\_arrival} dan \texttt{special\_requests} adalah dua fitur yang paling berhubungan dengan pembatalan pada Subbab~\ref{sec:eda}, sehingga pengali keduanya dicoba pada grid $\{1,2,3\}\times\{1,2\}$. Pengali 3 untuk \texttt{days\_before\_arrival} dan 2 untuk \texttt{special\_requests} menaikkan Macro F1 dari 0,829 menjadi 0,840 pada $k=31$. Karena skala jarak berubah, $k$ dicek ulang, dan $k=21$ menjadi yang terbaik (0,843).
+
+Pengali dipilih pada data validation yang sama, sehingga hasilnya diuji ulang dengan 3-fold cross-validation pada seluruh \texttt{train.csv}, dengan pipeline di-fit ulang di setiap fold. Macro F1 rata-rata naik dari 0,8305 (standar deviasi 0,005) tanpa pembobotan menjadi 0,8397 (standar deviasi 0,008) dengan pembobotan, sehingga kenaikannya tidak hanya terjadi pada satu pembagian data.
+
+Model akhir KNN memakai $k=21$, voting \texttt{distance}, jarak Manhattan, serta pengali 3 dan 2 untuk kedua fitur tersebut. Model ini mencapai Macro F1 0,843 dan accuracy 0,865. Untuk kelas batal, precision 0,823, recall 0,747, dan F1 0,783. Dari 1.789 pemesanan yang batal di validation, 452 tidak terdeteksi, sedangkan 287 pemesanan yang tidak batal diprediksi batal.
 
 \paragraph{Decision Tree Learning (C4.5).}
 Penyetelan hyperparameter untuk C4.5 mencakup kedalaman maksimum (\texttt{max\_depth} $\in \{12, 14, 15, 16, 17, 18, 20\}$), batas minimum sampel untuk membelah node (\texttt{min\_samples\_split} $\in \{20, 25, 30\}$), batas minimum sampel daun (\texttt{min\_samples\_leaf} $\in \{6, 8, 10, 12\}$), penalti pruning (\texttt{ccp\_alpha} $\in [0, 0{,}0015]$), serta ambang batas probabilitas (\texttt{threshold} $\in [0{,}30, 0{,}50]$).
@@ -437,8 +450,8 @@ Penyesuaian ambang batas klasifikasi dari 0,50 menjadi 0,34 meningkatkan Macro F
         \toprule
         Algoritma & Implementasi & Accuracy & F1 batal & Macro F1 & Waktu (s) \\
         \midrule
-        KNN & From scratch & 0,854 & 0,763 & 0,829 & 14,0 \\
-            & scikit-learn & 0,854 & 0,763 & 0,829 & 0,7 \\
+        KNN & From scratch & 0,865 & 0,783 & 0,843 & 14,5 \\
+            & scikit-learn & 0,865 & 0,783 & 0,843 & 0,4 \\
         DTL & From scratch & 0,832 & 0,754 & 0,813 & 25,0 \\
             & scikit-learn & 0,850 & 0,775 & 0,831 & 0,1 \\
         Logistic Regression & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
@@ -454,7 +467,7 @@ Penyesuaian ambang batas klasifikasi dari 0,50 menjadi 0,34 meningkatkan Macro F
 \end{table}
 Waktu pada Tabel~\ref{tab:perbandingan-sklearn} mencakup \texttt{fit} dan \texttt{predict} pada data validation, sehingga dapat sedikit berbeda setiap kali dijalankan.
 
-\paragraph{KNN.} KNN \textit{from scratch} dibandingkan dengan \texttt{KNeighborsClassifier} pada parameter yang sama ($k=31$, \texttt{distance}, Manhattan). Prediksi keduanya identik pada seluruh 5.462 baris validation, sehingga semua metriknya sama. Kesamaan ini juga diperiksa pada kombinasi lain, yaitu Euclidean, Manhattan, dan Minkowski ($p=3$) dengan kedua cara voting. Nilai \texttt{predict\_proba} dapat berbeda pada sebagian kecil baris ketika beberapa tetangga memiliki jarak yang persis sama di batas ke-$k$, karena tetangga yang terpilih dapat berbeda. Perbedaan ini tidak mengubah label prediksi. Implementasi \textit{from scratch} sekitar 20 kali lebih lambat karena menghitung jarak ke seluruh data train secara \textit{brute force} dengan NumPy, sedangkan scikit-learn memakai rutin yang sudah dioptimasi.
+\paragraph{KNN.} KNN \textit{from scratch} dibandingkan dengan \texttt{KNeighborsClassifier} pada parameter yang sama ($k=21$, \texttt{distance}, Manhattan). scikit-learn tidak memiliki parameter bobot fitur, sehingga \texttt{KNeighborsClassifier} diberi data yang sudah dikalikan dengan pengali yang sama. Prediksi keduanya identik pada seluruh 5.462 baris validation, sehingga semua metriknya sama. Kesamaan ini juga diperiksa pada kombinasi lain, yaitu Euclidean, Manhattan, dan Minkowski ($p=3$) dengan kedua cara voting. Nilai \texttt{predict\_proba} dapat berbeda pada sebagian kecil baris ketika beberapa tetangga memiliki jarak yang persis sama di batas ke-$k$, karena tetangga yang terpilih dapat berbeda. Perbedaan ini tidak mengubah label prediksi. Implementasi \textit{from scratch} sekitar 30 kali lebih lambat karena menghitung jarak ke seluruh data train secara \textit{brute force} dengan NumPy, sedangkan scikit-learn memakai rutin yang sudah dioptimasi.
 
 \paragraph{Decision Tree Learning (C4.5).}
 Model C4.5 \textit{from scratch} dibandingkan dengan \texttt{DecisionTreeClassifier} dari scikit-learn pada konfigurasi setara, yaitu \texttt{criterion='entropy'}, kedalaman 16, \texttt{min\_samples\_split=25}, \texttt{min\_samples\_leaf=8}, \texttt{ccp\_alpha=0{,}0004}, dan ambang batas 0{,}34. Hasil evaluasi pada 5.462 baris validasi menunjukkan bahwa kedua implementasi menghasilkan prediksi yang sangat konsisten, dengan tingkat kesesuaian prediksi sebesar \textbf{91,16\%}. 
@@ -495,18 +508,18 @@ Penanganannya adalah menggeser threshold pada \texttt{predict\_proba} tanpa mela
         \toprule
         Threshold & FP & FN & Biaya & Macro F1 \\
         \midrule
-        0,50 (bawaan) & 291 & 506 & 1.088 & 0,829 \\
-        0,64 (optimal) & 123 & 736 & 982 & 0,801 \\
-        0,67 (teori) & 92 & 807 & 991 & 0,787 \\
+        0,50 (bawaan) & 287 & 452 & 1.026 & 0,843 \\
+        0,65 (optimal) & 145 & 658 & 948 & 0,818 \\
+        0,67 (teori) & 128 & 699 & 955 & 0,810 \\
         \bottomrule
     \end{tabular}
-    \caption{Perbandingan threshold pada KNN ($k=31$, \texttt{distance}, Manhattan).}
+    \caption{Perbandingan threshold pada model akhir KNN.}
     \label{tab:cost}
 \end{table}
 
-Threshold dengan biaya terkecil adalah 0,64. Biaya turun dari 1.088 menjadi 982, atau sekitar 10\%. Jumlah \textit{false positive} turun dari 291 menjadi 123, sedangkan \textit{false negative} naik dari 506 menjadi 736. Dengan threshold yang lebih tinggi, pemesanan baru diprediksi batal jika peluangnya cukup besar. Risiko \textit{overbooking} berkurang, tetapi lebih banyak pembatalan yang tidak terdeteksi.
+Threshold dengan biaya terkecil adalah 0,65. Biaya turun dari 1.026 menjadi 948, atau sekitar 8\%. Jumlah \textit{false positive} turun dari 287 menjadi 145, sedangkan \textit{false negative} naik dari 452 menjadi 658. Dengan threshold yang lebih tinggi, pemesanan baru diprediksi batal jika peluangnya cukup besar. Risiko \textit{overbooking} berkurang, tetapi lebih banyak pembatalan yang tidak terdeteksi.
 
-Threshold optimal dekat dengan nilai teori 2/3. Kurva biaya cukup datar antara 0,60 dan 0,70 (biaya 982 sampai 1.027), sehingga threshold di rentang tersebut memberi hasil yang mirip. Macro F1 turun dari 0,829 menjadi 0,801 karena lebih banyak pemesanan batal yang terlewat. Karena Kaggle menilai dengan Macro F1, submisi sebaiknya tetap memakai threshold 0,5, sedangkan threshold 0,64 dipakai jika tujuannya meminimalkan biaya. Threshold dipilih dan dinilai pada data validation yang sama, sehingga penghematan 10\% kemungkinan sedikit optimistis. Selain menggeser threshold, biaya juga dapat dimasukkan saat training, misalnya dengan class weight pada Logistic Regression dan SVM atau bobot sampel pada DTL.
+Threshold optimal dekat dengan nilai teori 2/3. Kurva biaya cukup datar antara 0,60 dan 0,70 (biaya 948 sampai 964), sehingga threshold di rentang tersebut memberi hasil yang mirip. Macro F1 turun dari 0,843 menjadi 0,818 karena lebih banyak pemesanan batal yang terlewat. Karena Kaggle menilai dengan Macro F1, submisi sebaiknya tetap memakai threshold 0,5, sedangkan threshold 0,65 dipakai jika tujuannya meminimalkan biaya. Threshold dipilih dan dinilai pada data validation yang sama, sehingga penghematan 8\% kemungkinan sedikit optimistis. Selain menggeser threshold, biaya juga dapat dimasukkan saat training, misalnya dengan class weight pada Logistic Regression dan SVM atau bobot sampel pada DTL.
 
 \TODO{Jika model terbaik bukan KNN, ulangi analisis ini dengan \texttt{threshold\_report()} pada model terbaik.}
 
