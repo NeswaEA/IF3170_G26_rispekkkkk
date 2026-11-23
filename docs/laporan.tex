@@ -229,11 +229,75 @@ Tiga fitur kategorikal di-\textit{one-hot encode} dengan kategori yang dipelajar
 
 \subsubsection{Feature Selection}
 % Penanggung jawab: C
-\TODO{Metode (mutual information, korelasi), kriteria, dan hasilnya.}
+Feature selection memakai pendekatan filter, yaitu setiap fitur dinilai dari hubungannya dengan target tanpa melibatkan model. Ukuran yang dipakai adalah \textit{mutual information} (MI) antara setiap kolom hasil encoding dan \texttt{is\_canceled}. MI dipilih karena dapat dipakai untuk fitur numerik maupun biner, dan juga dapat menangkap hubungan yang tidak linear. Kolom yang hanya berisi 0 dan 1 dihitung sebagai fitur diskret. MI dihitung dengan \texttt{mutual\_info\_classif} dari scikit-learn \cite{sklearn} pada data train saja, dan korelasi Pearson ditampilkan sebagai pembanding. Tabel~\ref{tab:mi} menunjukkan enam fitur dengan MI tertinggi.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l r r@{}}
+        \toprule
+        Fitur & MI & Korelasi \\
+        \midrule
+        \texttt{days\_before\_arrival} & 0,106 & 0,430 \\
+        \texttt{special\_requests} & 0,039 & $-0{,}251$ \\
+        \texttt{nightly\_rate\_idr} & 0,030 & 0,132 \\
+        \texttt{arrival\_year} & 0,023 & 0,179 \\
+        \texttt{arrival\_month} & 0,019 & $-0{,}017$ \\
+        \texttt{prior\_completed\_bookings} & 0,012 & $-0{,}058$ \\
+        \bottomrule
+    \end{tabular}
+    \caption{Enam fitur dengan \textit{mutual information} tertinggi terhadap \texttt{is\_canceled} pada data train.}
+    \label{tab:mi}
+\end{table}
+
+Urutan ini sesuai dengan temuan pada Subbab~\ref{sec:eda}, dengan \texttt{days\_before\_arrival} sebagai fitur paling relevan. \texttt{arrival\_month} memiliki MI cukup tinggi, tetapi korelasinya hampir nol. Hal ini terjadi karena tingkat pembatalan naik dan turun mengikuti bulan (tertinggi pada Juli dan terendah pada Januari), sehingga hubungannya tidak linear. Di sisi lain, 12 dari 31 kolom memiliki MI di bawah 0,001, yaitu ketujuh kolom \texttt{room\_category}, \texttt{meal\_package} \texttt{Full Board} dan \texttt{Room Only}, \texttt{booking\_channel} \texttt{Airline} dan \texttt{Offline Agent}, serta \texttt{prior\_cancellations}. Kolom-kolom ini hampir tidak memberi informasi tentang pembatalan.
+
+Kriteria seleksinya adalah mengambil $k$ fitur dengan MI tertinggi menggunakan \texttt{SelectKBest}. Langkah ini ditambahkan sebagai opsi \texttt{select\_k} pada \texttt{build\_preprocessor()} sehingga dapat dinyalakan atau dimatikan. Pengaruhnya terhadap model dibahas bersama PCA pada subbab berikutnya.
 
 \subsubsection{Dimensionality Reduction}
 % Penanggung jawab: C
-\TODO{Explained variance PCA dan keputusan dipakai atau tidak.}
+PCA diterapkan pada 31 kolom keluaran pipeline yang sudah distandardisasi, dan di-fit pada data train saja. Gambar~\ref{fig:pca} menunjukkan explained variance kumulatifnya. Komponen pertama hanya menjelaskan 13,9\% variance, dan dibutuhkan 12, 14, dan 18 komponen untuk mempertahankan 90\%, 95\%, dan 99\% variance. Variance tersebar di banyak komponen karena sebagian besar fitur tidak saling berkorelasi kuat, sehingga PCA tidak dapat meringkas data ke sedikit komponen.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.7\textwidth]{pca_explained_variance.png}
+    \caption{Explained variance kumulatif PCA pada data train. Garis putus-putus menandai 95\%.}
+    \label{fig:pca}
+\end{figure}
+
+Feature selection dan PCA kemudian diuji dengan Logistic Regression (lr 0,1, \textit{batch} 32, 30 epoch). Hasilnya ditunjukkan pada Tabel~\ref{tab:fs-pca}.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l r r@{}}
+        \toprule
+        Pengaturan & Jumlah fitur & Macro F1 \\
+        \midrule
+        Tanpa feature selection dan PCA & 31 & 0,745 \\
+        MI top-15 & 15 & 0,745 \\
+        MI top-20 & 20 & 0,747 \\
+        PCA 90\% & 12 & 0,726 \\
+        PCA 95\% & 14 & 0,744 \\
+        MI top-20 dan PCA 95\% & 12 & 0,746 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Pengaruh feature selection dan PCA terhadap Macro F1 Logistic Regression pada data validation.}
+    \label{tab:fs-pca}
+\end{table}
+
+Selain PCA 90\%, semua pengaturan memberi Macro F1 antara 0,744 dan 0,747. Selisih sekecil ini masih dalam variasi satu pembagian data, sehingga feature selection maupun PCA tidak memberi peningkatan yang berarti. Karena itu, pipeline utama tetap memakai 31 fitur tanpa feature selection dan PCA. Jumlah fitur ini sudah kecil dibandingkan 21.847 baris train, dan model tetap dapat memakai semua informasi yang ada. Keduanya tetap disediakan sebagai opsi pada \texttt{build\_preprocessor()} (Cuplikan~\ref{lst:fs-pca}), misalnya untuk mempercepat model yang memakai jarak atau kernel.
+
+\begin{lstlisting}[caption={Opsi feature selection dan PCA pada \texttt{build\_preprocessor()}},label={lst:fs-pca}]
+if select_k is None and pca is None:
+    return base
+steps = [base]
+if select_k is not None:
+    steps.append(SelectKBest(_mi_score_func, k=select_k))
+if pca is not None:
+    steps.append(PCA(n_components=pca, random_state=random_state))
+return make_pipeline(*steps)
+\end{lstlisting}
 
 \subsubsection{Penanganan Class Imbalance}
 Rasio kelas 67:33 tergolong ketidakseimbangan sedang. Fungsi \texttt{resample()} disediakan untuk data train, dengan dua mode: \texttt{'over'} menduplikasi baris kelas minoritas secara acak hingga jumlahnya sama dengan kelas mayoritas, sedangkan \texttt{'under'} membuang sebagian baris kelas mayoritas. Fungsi ini menerima DataFrame maupun array hasil pipeline.
@@ -345,7 +409,53 @@ Kelas ini juga memvalidasi masukan. Nilai \texttt{metric} dan \texttt{weights} y
 
 \subsubsection{Logistic Regression}
 % Penanggung jawab: C
-\TODO{Sigmoid, log-loss, gradient ascent, regularisasi L1, L2, dan Elastic Net.}
+Logistic Regression memodelkan peluang pemesanan dibatalkan dengan fungsi sigmoid dari kombinasi linear fitur:
+\begin{equation}
+    p_i=\hat{P}(y_i=1\mid x_i)=\sigma(b_0+b^\top x_i),\qquad \sigma(z)=\frac{1}{1+e^{-z}}.
+    \label{eq:lr-sigmoid}
+\end{equation}
+Untuk $z$ negatif yang besar, $e^{-z}$ dapat \textit{overflow}. Karena itu, sigmoid dihitung sebagai $e^{z}/(1+e^{z})$ jika $z<0$ dan dengan rumus biasa jika $z\ge 0$.
+
+Bobot dicari dengan memaksimalkan \textit{log conditional likelihood} (LCL) pada data train:
+\begin{equation}
+    \text{LCL}=\sum_{i=1}^{n}\big[y_i\log p_i+(1-y_i)\log(1-p_i)\big],
+    \qquad \frac{\partial\,\text{LCL}}{\partial b_j}=\sum_{i=1}^{n}(y_i-p_i)\,x_{ij}.
+    \label{eq:lr-lcl}
+\end{equation}
+Memaksimalkan LCL sama dengan meminimalkan log-loss, yaitu $-\text{LCL}/n$. Training memakai \textit{stochastic gradient ascent}. Bobot awal bernilai 0, urutan data diacak di setiap epoch, lalu bobot diperbarui untuk setiap data dengan learning rate $\eta$:
+\begin{equation}
+    b_j \leftarrow b_j+\eta\,(y_i-p_i)\,x_{ij}.
+    \label{eq:lr-sga}
+\end{equation}
+Parameter \texttt{batch\_size} memperumum aturan ini. Untuk \textit{mini-batch} $B$, suku $(y_i-p_i)x_{ij}$ diganti dengan rata-ratanya pada $B$. \texttt{batch\_size=1} sama persis dengan Persamaan~\ref{eq:lr-sga}, sedangkan \texttt{batch\_size=None} memakai seluruh data train sekaligus (\textit{full batch}).
+
+Dengan regularisasi, fungsi yang diminimalkan menjadi
+\begin{equation}
+    J(b)=-\frac{1}{n}\,\text{LCL}+\lambda\Big(\rho\,\lVert b\rVert_1+\frac{1-\rho}{2}\lVert b\rVert_2^2\Big),
+    \label{eq:lr-penalti}
+\end{equation}
+dengan $\lambda$ adalah \texttt{lam} dan $\rho$ bernilai 1 untuk L1, 0 untuk L2, dan \texttt{l1\_ratio} untuk Elastic Net \cite{zou2005}. Bias $b_0$ tidak ikut diregularisasi. Bagian L2 digabung ke dalam langkah gradien sebagai \textit{weight decay}, yaitu setiap bobot juga dikurangi $\eta\lambda(1-\rho)b_j$ \cite{elkan2014}. Bagian L1 tidak dapat diturunkan di titik 0, sehingga diterapkan setelah langkah gradien dengan \textit{soft-thresholding} \cite{duchi2009}:
+\begin{equation}
+    b_j \leftarrow \operatorname{sign}(b_j)\,\max\big(|b_j|-\eta\lambda\rho,\;0\big).
+    \label{eq:lr-soft}
+\end{equation}
+Bobot yang nilainya lebih kecil dari $\eta\lambda\rho$ langsung menjadi tepat 0, sehingga L1 dapat membuang fitur yang tidak berguna. Elastic Net menerapkan kedua langkah tersebut. Cuplikan~\ref{lst:lr-fit} menunjukkan satu langkah update.
+
+\begin{lstlisting}[caption={Satu langkah update pada \texttt{LogisticRegression.fit}},label={lst:lr-fit}]
+err = yb - _sigmoid(Xb @ self.coef_ + self.intercept_)
+self.intercept_ += self.lr * err.mean()
+grad = Xb.T @ err / len(idx)
+if self.penalty is None:
+    self.coef_ += self.lr * grad
+    continue
+rho = self._rho()
+self.coef_ += self.lr * (grad - self.lam * (1 - rho) * self.coef_)
+if rho > 0:
+    shrink = self.lr * self.lam * rho
+    self.coef_ = np.sign(self.coef_) * np.maximum(np.abs(self.coef_) - shrink, 0)
+\end{lstlisting}
+
+Training berhenti setelah \texttt{epochs} epoch, atau lebih awal jika parameter \texttt{tol} diisi dan perubahan nilai $J(b)$ antarepoch lebih kecil dari \texttt{tol}. Jika \texttt{record\_history=True}, bobot, bias, dan nilai $J(b)$ di setiap epoch disimpan untuk keperluan visualisasi kontur pada Subbab~\ref{sec:bonus}. Prediksi bernilai 1 jika $p_i$ lebih besar atau sama dengan threshold, yang secara bawaan 0,5.
 
 \subsubsection{Support Vector Machine}
 % Penanggung jawab: D
@@ -382,6 +492,42 @@ Model akhir KNN memakai $k=21$, voting \texttt{distance}, jarak Manhattan, serta
 
 \TODO{Grid dan hasil tuning DTL, Logistic Regression, SVM, dan Naive Bayes (B, C, D, E).}
 
+\paragraph{Logistic Regression.} Tuning dilakukan dalam dua tahap dengan maksimal 30 epoch dan \texttt{tol} $10^{-5}$. Tahap pertama mencari learning rate $\eta\in\{0{,}005;\,0{,}01;\,0{,}05;\,0{,}1\}$ dan \texttt{batch\_size} $\in\{1,32,256\}$ tanpa regularisasi. Kombinasi terbaik adalah $\eta=0{,}005$ dengan \texttt{batch\_size=1} (Macro F1 0,747). Dengan \texttt{batch\_size=1}, learning rate yang lebih besar membuat update terlalu berisik, sehingga Macro F1 turun menjadi 0,726 pada $\eta=0{,}05$ dan 0,693 pada $\eta=0{,}1$. \textit{Mini-batch} 32 dengan $\eta=0{,}1$ hanya 0,002 lebih rendah, tetapi sekitar 20 kali lebih cepat karena jumlah update per epoch jauh lebih sedikit.
+
+Tahap kedua mencoba ketiga regularisasi dengan $\lambda\in\{10^{-4},10^{-3},10^{-2},10^{-1}\}$ dan \texttt{l1\_ratio} 0,5 untuk Elastic Net, memakai $\eta$ dan \texttt{batch\_size} terbaik dari tahap pertama. Hasilnya ditunjukkan pada Tabel~\ref{tab:lr-reg} dan Gambar~\ref{fig:lr-reg}.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l rr rr rr@{}}
+        \toprule
+        & \multicolumn{2}{c}{L1} & \multicolumn{2}{c}{L2} & \multicolumn{2}{c}{Elastic Net} \\
+        \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+        $\lambda$ & Macro F1 & Bobot nol & Macro F1 & Bobot nol & Macro F1 & Bobot nol \\
+        \midrule
+        $10^{-4}$ & 0,747 & 1 & 0,747 & 0 & 0,747 & 1 \\
+        $10^{-3}$ & 0,746 & 2 & 0,746 & 0 & 0,745 & 2 \\
+        $10^{-2}$ & 0,735 & 8 & 0,734 & 0 & 0,734 & 6 \\
+        $10^{-1}$ & 0,568 & 18 & 0,692 & 0 & 0,647 & 13 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Macro F1 dan jumlah bobot bernilai nol (dari 31) untuk setiap regularisasi Logistic Regression. Tanpa regularisasi, Macro F1 bernilai 0,747.}
+    \label{tab:lr-reg}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{logreg_regularization.png}
+    \caption{Pengaruh $\lambda$ terhadap Macro F1 dan jumlah bobot bernilai nol pada Logistic Regression.}
+    \label{fig:lr-reg}
+\end{figure}
+
+Regularisasi tidak menaikkan Macro F1. Pada $\lambda=10^{-4}$, ketiga regularisasi memberi 0,747, sama dengan tanpa regularisasi. Model ini hampir tidak mengalami overfitting karena hanya memiliki 31 fitur untuk 21.847 data train. Makin besar $\lambda$, Macro F1 turun karena bobot makin kecil dan model makin jarang memprediksi batal. Pada L1 dengan $\lambda=10^{-1}$, recall kelas batal turun dari 0,58 menjadi 0,19.
+
+Efek setiap regularisasi terlihat jelas pada jumlah bobot yang bernilai nol. L1 membuat 1, 2, 8, dan 18 bobot menjadi nol seiring naiknya $\lambda$. L2 tidak membuat bobot menjadi nol dan hanya mengecilkannya, sedangkan Elastic Net berada di antara keduanya. Pada $\lambda=10^{-2}$, L1 membuat bobot \texttt{needs\_parking}, \texttt{is\_returning\_guest}, \texttt{booking\_channel\_Complimentary}, dan \texttt{booking\_channel\_Airline} menjadi nol, padahal tanpa regularisasi bobotnya cukup besar ($-1{,}6$ sampai $0{,}7$). Fitur-fitur ini jarang bernilai 1, sehingga bobotnya mudah membesar jika tidak dibatasi. Bobot fitur yang paling relevan, yaitu \texttt{days\_before\_arrival} (sekitar 1,0), \texttt{special\_requests} (sekitar $-0{,}9$), dan \texttt{nightly\_rate\_idr} (sekitar 0,5), hampir tidak berubah. Arah bobot ini sesuai dengan EDA: peluang batal naik jika jarak pemesanan ke kedatangan makin jauh dan harganya makin mahal, dan turun jika permintaan khusus makin banyak.
+
+Model akhir Logistic Regression memakai Elastic Net dengan $\lambda=10^{-4}$, \texttt{l1\_ratio} 0,5, $\eta=0{,}005$, dan \texttt{batch\_size=1}. Model ini mencapai Macro F1 0,747 dan accuracy 0,790. Untuk kelas batal, precision 0,722, recall 0,580, dan F1 0,644. Dari 1.789 pemesanan yang batal di validation, 751 tidak terdeteksi, sedangkan 399 pemesanan yang tidak batal diprediksi batal. Menurunkan threshold menjadi 0,40 menaikkan Macro F1 menjadi 0,755 karena recall kelas batal naik, tetapi threshold ini dipilih pada data validation yang sama sehingga hasilnya sedikit optimistis.
+
 \subsubsection{Perbandingan dengan scikit-learn}
 \begin{table}[htbp]
     \centering
@@ -394,8 +540,8 @@ Model akhir KNN memakai $k=21$, voting \texttt{distance}, jarak Manhattan, serta
             & scikit-learn & 0,865 & 0,783 & 0,843 & 0,4 \\
         DTL & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
             & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-        Logistic Regression & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+        Logistic Regression & From scratch & 0,790 & 0,644 & 0,747 & 10,9 \\
+            & scikit-learn & 0,786 & 0,636 & 0,742 & 5,1 \\
         SVM & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
             & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
         Naive Bayes & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
@@ -410,6 +556,10 @@ Waktu pada Tabel~\ref{tab:perbandingan-sklearn} mencakup \texttt{fit} dan \textt
 \paragraph{KNN.} KNN \textit{from scratch} dibandingkan dengan \texttt{KNeighborsClassifier} pada parameter yang sama ($k=21$, \texttt{distance}, Manhattan). scikit-learn tidak memiliki parameter bobot fitur, sehingga \texttt{KNeighborsClassifier} diberi data yang sudah dikalikan dengan pengali yang sama. Prediksi keduanya identik pada seluruh 5.462 baris validation, sehingga semua metriknya sama. Kesamaan ini juga diperiksa pada kombinasi lain, yaitu Euclidean, Manhattan, dan Minkowski ($p=3$) dengan kedua cara voting. Nilai \texttt{predict\_proba} dapat berbeda pada sebagian kecil baris ketika beberapa tetangga memiliki jarak yang persis sama di batas ke-$k$, karena tetangga yang terpilih dapat berbeda. Perbedaan ini tidak mengubah label prediksi. Implementasi \textit{from scratch} sekitar 30 kali lebih lambat karena menghitung jarak ke seluruh data train secara \textit{brute force} dengan NumPy, sedangkan scikit-learn memakai rutin yang sudah dioptimasi.
 
 \TODO{Analisis DTL, Logistic Regression, SVM, dan Naive Bayes (B, C, D, E).}
+
+\paragraph{Logistic Regression.} Logistic Regression \textit{from scratch} dibandingkan dengan \texttt{LogisticRegression} dari scikit-learn untuk keempat pilihan regularisasi, masing-masing dengan $\lambda$ terbaik ($10^{-4}$). Kedua implementasi diberi fungsi objektif yang sama. Parameter \texttt{C} pada scikit-learn adalah kebalikan kekuatan regularisasi dan dikalikan dengan jumlah loss, bukan rata-ratanya, sehingga Persamaan~\ref{eq:lr-penalti} setara dengan $C=1/(\lambda n)$. Nilai \texttt{l1\_ratio} dibuat sama, dan solver \texttt{saga} dipakai karena mendukung L1 dan Elastic Net. Model tanpa regularisasi memakai $C=\infty$.
+
+Prediksi kedua implementasi identik pada 97,6\% sampai 97,7\% baris validation, dan Macro F1 \textit{from scratch} 0,004 sampai 0,005 lebih tinggi untuk keempat pilihan. Korelasi bobot keduanya 0,94 sampai 0,97 untuk model dengan regularisasi. Perbedaan ini berasal dari cara optimasi. Implementasi \textit{from scratch} berhenti setelah 30 epoch dengan learning rate tetap, sedangkan \texttt{saga} berjalan sampai konvergen. Tanpa regularisasi, korelasi bobot hanya 0,85. Hal ini terjadi karena one-hot encoding menyimpan semua kategori dan model juga memiliki bias, sehingga ada banyak kombinasi bobot yang memberi loss yang sama. Regularisasi membuat solusinya tunggal, sehingga bobot kedua implementasi lebih mirip. Implementasi \textit{from scratch} sekitar 2 sampai 3 kali lebih lambat karena update per data berjalan dalam loop Python, sedangkan scikit-learn memakai implementasi yang sudah dikompilasi.
 
 \subsubsection{Perbandingan Antaralgoritma}
 \TODO{Model terbaik berdasarkan Macro F1, confusion matrix, kelebihan dan kekurangan tiap model pada dataset ini.}
@@ -464,7 +614,18 @@ Threshold optimal dekat dengan nilai teori 2/3. Kurva biaya cukup datar antara 0
 
 \subsubsection{Kontur Log-Loss Logistic Regression}
 % Penanggung jawab: C
-\TODO{Video atau cuplikan kontur beserta lintasan parameter.}
+Agar fungsi log-loss dapat digambar sebagai garis kontur, Logistic Regression dilatih pada satu fitur saja, yaitu \texttt{days\_before\_arrival} yang sudah distandardisasi, ditambah bias. Dengan begitu, parameternya hanya $(\theta_0,\theta_1)$, dengan $\theta_0$ sebagai bias dan $\theta_1$ sebagai bobot fitur. Model dilatih dengan \textit{full batch}, $\eta=0{,}5$, dan 60 epoch, sehingga setiap epoch adalah satu langkah gradien dan lintasannya terlihat mulus. Parameter \texttt{record\_history=True} menyimpan $(\theta_0,\theta_1)$ dan log-loss di setiap epoch.
+
+Fungsi \texttt{make\_contour\_video} pada \path{src/logreg_contour.py} menghitung log-loss pada grid $(\theta_0,\theta_1)$ di sekitar lintasan, menggambar konturnya, lalu menganimasikan lintasan parameter bersama kurva log-loss per epoch dengan \texttt{matplotlib.animation}. Setiap epoch menjadi satu frame. Video disimpan ke \path{output/figures/} dalam format \texttt{.mp4} jika ffmpeg tersedia, atau \texttt{.gif} jika tidak. Gambar~\ref{fig:kontur} adalah frame terakhir video tersebut.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{logreg_contour.png}
+    \caption{Frame terakhir video kontur log-loss. Kiri: kontur log-loss dan lintasan $(\theta_0,\theta_1)$. Kanan: log-loss per epoch.}
+    \label{fig:kontur}
+\end{figure}
+
+Kontur log-loss berbentuk elips dengan satu titik minimum karena log-loss Logistic Regression merupakan fungsi konveks. Parameter bergerak dari $(0,0)$ dengan log-loss 0,693, yaitu $\ln 2$ karena semua data diberi peluang 0,5, menuju $\theta_0=-0{,}79$ dan $\theta_1=0{,}98$ dengan log-loss 0,540. Langkah di awal besar, lalu makin kecil saat mendekati minimum karena gradiennya mengecil, dan log-loss sudah hampir tidak berubah setelah sekitar 30 epoch. Nilai $\theta_1$ yang positif berarti peluang batal naik jika \texttt{days\_before\_arrival} makin besar, sedangkan $\theta_0$ yang negatif sesuai dengan proporsi pemesanan batal yang hanya 32,8\%.
 
 \subsubsection{Visualisasi SVM}
 % Penanggung jawab: D
@@ -496,7 +657,7 @@ Threshold optimal dekat dengan nilai teori 2/3. Kurva biaya cukup datar antara 0
         \midrule
         Neswa Eka Anggara & 13524136 & EDA, pipeline preprocessing, KNN, \textit{cost-sensitive classification}. \\
         \TODO{Nama B} & \TODO{NIM} & Modul evaluasi, Decision Tree Learning (C4.5), visualisasi tree. \\
-        \TODO{Nama C} & \TODO{NIM} & Logistic Regression, feature selection, dimensionality reduction, kontur log-loss. \\
+        Ramadhian Nabil Firdaus Gumay & 13524126 & Logistic Regression, feature selection, dimensionality reduction, kontur log-loss. \\
         \TODO{Nama D} & \TODO{NIM} & Support Vector Machine, visualisasi SVM. \\
         \TODO{Nama E} & \TODO{NIM} & Naive Bayes, integrasi notebook, submisi Kaggle, README, laporan. \\
         \bottomrule
@@ -515,6 +676,15 @@ Tim Asisten Laboratorium Inteligensi Artifisial, ``Spesifikasi Tugas Besar 2 IF3
 F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine Learning in Python,'' \emph{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
 
 % \TODO: tambahkan salindia kuliah dan sumber internet yang dipakai di kode (dikumpulkan oleh E).
+
+\bibitem{elkan2014}
+C. Elkan, ``Maximum Likelihood, Logistic Regression, and Stochastic Gradient Training,'' University of California, San Diego, 2014. [Online]. Available: \url{https://cseweb.ucsd.edu/~elkan/250B/logreg.pdf}
+
+\bibitem{duchi2009}
+J. Duchi dan Y. Singer, ``Efficient Online and Batch Learning Using Forward Backward Splitting,'' \emph{Journal of Machine Learning Research}, vol. 10, pp. 2899--2934, 2009.
+
+\bibitem{zou2005}
+H. Zou dan T. Hastie, ``Regularization and Variable Selection via the Elastic Net,'' \emph{Journal of the Royal Statistical Society: Series B}, vol. 67, no. 2, pp. 301--320, 2005.
 \end{thebibliography}
 
 % =====================================================================
