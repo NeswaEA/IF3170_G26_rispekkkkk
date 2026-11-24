@@ -545,7 +545,7 @@ alpha_j_new = np.clip(alpha_j - (y_j * (E_i - E_j)) / eta, L, H)
 if abs(alpha_j_new - alpha_j_old) < 1e-5:
     continue
 alpha_i_new = alpha_i + y_i * y_j * (alpha_j_old - alpha_j_new)
-# ... hitung b_new dari b1 dan b2 ...
+# hitung b_new dari b1 dan b2
 errors += (
     y_i * (alpha_i_new - alpha_i_old) * K[:, i]
     + y_j * (alpha_j_new - alpha_j_old) * K[:, j]
@@ -983,6 +983,9 @@ J. Duchi dan Y. Singer, ``Efficient Online and Batch Learning Using Forward Back
 
 \bibitem{zou2005}
 H. Zou dan T. Hastie, ``Regularization and Variable Selection via the Elastic Net,'' \emph{Journal of the Royal Statistical Society: Series B}, vol. 67, no. 2, pp. 301--320, 2005.
+
+\bibitem{platt1998}
+J. C. Platt, ``Sequential Minimal Optimization: A Fast Algorithm for Training Support Vector Machines,'' Technical Report MSR-TR-98-14, Microsoft Research, 1998.
 \end{thebibliography}
 
 % =====================================================================
