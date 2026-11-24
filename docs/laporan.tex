@@ -396,7 +396,38 @@ Matriks kernel penuh untuk 21.847 baris data train berukuran $21.847 \times 21.8
 
 \subsubsection{Naive Bayes}
 % Penanggung jawab: E
-\TODO{Prior, likelihood, Laplace smoothing, log-probability, diskretisasi fitur numerik.}
+Naive Bayes mengasumsikan setiap fitur saling independen jika kelasnya diketahui. Semua fitur diperlakukan sebagai nilai kategorikal. Dua fitur kontinu, \texttt{days\_before\_arrival} dan \texttt{nightly\_rate\_idr}, diubah menjadi 20 bin kuantil. Batas bin dihitung dari data train dengan batas yang sama digabung untuk nilai kuantil yang berulang. Nilai yang tidak masuk ke dalam batas (di luar rentang data train) masuk ke bin pertama atau terakhir.
+
+Peluang prior kelas dihitung dengan Laplace smoothing berparameter $\alpha=1$:
+\begin{equation}
+    P(y=c)=\frac{N_c+\alpha}{N+2\alpha},\qquad c\in\{0,1\},
+    \label{eq:nb-prior}
+\end{equation}
+dengan $N_c$ jumlah baris train pada kelas $c$ dan $N$ jumlah seluruh baris train. Untuk nilai kategori $v$ pada fitur ke-$j$, likelihood-nya adalah
+\begin{equation}
+    P(x_j=v\mid y=c)=\frac{N_{jvc}+\alpha}{N_{jc}+\alpha K_j},
+    \label{eq:nb-likelihood}
+\end{equation}
+dengan $N_{jvc}$ jumlah baris kelas $c$ yang memiliki nilai $v$, $N_{jc}$ jumlah nilai fitur ke-$j$ yang terisi pada kelas $c$, dan $K_j$ jumlah kategori fitur tersebut yang ditemukan di data train. Penambahan $\alpha$ mencegah peluang menjadi nol ketika suatu kategori jarang muncul.
+
+Untuk menghindari hasil kali peluang yang sangat kecil, prediksi dihitung dalam log-space. Skor kelas merupakan log prior ditambah log likelihood setiap fitur yang teramati:
+\begin{equation}
+    \log P(y=c, x)=\log P(y=c)+\sum_{j\in O(x)}\log P(x_j\mid y=c),
+    \label{eq:nb-log-score}
+\end{equation}
+dengan $O(x)$ himpunan fitur yang nilai dan kategorinya dikenali saat training. Nilai kosong dan kategori yang tidak terdefinisi sebelumnya dilewati. Kelas dengan skor terbesar dipilih sebagai prediksi (\textit{maximum a posteriori}/MAP). Peluang kelas batal diperoleh dengan normalisasi kedua skor menggunakan \texttt{np.logaddexp} agar perhitungannya tetap stabil secara numerik.
+
+\begin{lstlisting}[caption={Penghitungan log-likelihood gabungan pada \texttt{NaiveBayes.joint\_log\_likelihood}},label={lst:nb-log-likelihood}]
+jll = np.tile(self.class_log_prior_, (len(A), 1))
+for j, (cats, log_prob) in enumerate(zip(self.categories_, self.feature_log_prob_)):
+    lookup = {v: k for k, v in enumerate(cats)}
+    codes = np.array([lookup.get(v, -1) for v in A[:, j]], dtype=int)
+    seen = codes >= 0
+    jll[seen] += log_prob[:, codes[seen]].T
+return jll
+\end{lstlisting}
+
+Pada eksperimen, jumlah bin dibandingkan untuk beberapa kelompok fitur numerik. Konfigurasi terbaik memakai 20 bin hanya untuk \texttt{days\_before\_arrival} dan \texttt{nightly\_rate\_idr}, fitur numerik lainnya tetap menjadi kategori diskret. Batas bin dan peluang kategori dipelajari dari data train, lalu digunakan kembali pada data validation dan test.
 
 \subsubsection{Penyimpanan dan Pemuatan Model}
 Method \texttt{save(path)} menyimpan seluruh objek model, termasuk hyperparameter dan atribut hasil training, ke sebuah berkas dengan \texttt{pickle}. Method kelas \texttt{load(path)} membaca berkas tersebut dan mengembalikan objek yang siap dipakai untuk prediksi tanpa training ulang. Notebook menyimpan setiap model ke \path{output/models/}, memuatnya kembali, lalu memeriksa bahwa prediksi model hasil muat sama dengan model aslinya. Untuk KNN, berkas berisi seluruh data train (sekitar 5,8 MB) karena KNN menyimpan data tersebut sebagai modelnya.
@@ -446,8 +477,8 @@ Pada pengaturan dasar ($C=1{,}0$, $\texttt{gamma='scale'}$), kernel non-linear m
             & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
         SVM & From scratch & 0,814 & 0,687 & 0,777 & 13,7 \\
             & scikit-learn & 0,814 & 0,687 & 0,777 & 0,6 \\
-        Naive Bayes & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+        Naive Bayes & From scratch & 0,779 & 0,639 & 0,740 & 0,114 \\
+            & scikit-learn & 0,779 & 0,639 & 0,740 & 0,012 \\
         \bottomrule
     \end{tabular}
     \caption{Perbandingan implementasi \textit{from scratch} dan scikit-learn pada data validation.}
@@ -456,6 +487,8 @@ Pada pengaturan dasar ($C=1{,}0$, $\texttt{gamma='scale'}$), kernel non-linear m
 Waktu pada Tabel~\ref{tab:perbandingan-sklearn} mencakup \texttt{fit} dan \texttt{predict} pada data validation, sehingga dapat sedikit berbeda setiap kali dijalankan.
 
 \paragraph{KNN.} KNN \textit{from scratch} dibandingkan dengan \texttt{KNeighborsClassifier} pada parameter yang sama ($k=21$, \texttt{distance}, Manhattan). scikit-learn tidak memiliki parameter bobot fitur, sehingga \texttt{KNeighborsClassifier} diberi data yang sudah dikalikan dengan pengali yang sama. Prediksi keduanya identik pada seluruh 5.462 baris validation, sehingga semua metriknya sama. Kesamaan ini juga diperiksa pada kombinasi lain, yaitu Euclidean, Manhattan, dan Minkowski ($p=3$) dengan kedua cara voting. Nilai \texttt{predict\_proba} dapat berbeda pada sebagian kecil baris ketika beberapa tetangga memiliki jarak yang persis sama di batas ke-$k$, karena tetangga yang terpilih dapat berbeda. Perbedaan ini tidak mengubah label prediksi. Implementasi \textit{from scratch} sekitar 30 kali lebih lambat karena menghitung jarak ke seluruh data train secara \textit{brute force} dengan NumPy, sedangkan scikit-learn memakai rutin yang sudah dioptimasi.
+
+\paragraph{Naive Bayes.} \texttt{CategoricalNB} tidak menerima nilai kosong, sehingga kesetaraan implementasi diuji setelah nilai kosong dan kategori yang tidak dikenal diisi dengan modus pada kedua masukan. Pada masukan yang sama, peluang yang dihitung kedua implementasi berbeda paling banyak $6{,}33\times10^{-15}$ dan prediksinya identik pada seluruh baris validation. Macro F1 keduanya adalah 0,740. Implementasi utama \textit{from scratch}, yang melewati nilai kosong alih-alih mengimputasinya, mencapai Macro F1 0,744. Selisih ini menunjukkan dampak strategi penanganan missing values pada split tersebut, bukan perbedaan rumus Naive Bayes. Pada pengujian imputasi, waktu implementasi Naive Bayes \textit{from scratch} juga lebih lambat.
 
 \paragraph{SVM.}
 Untuk memvalidasi kesesuaian algoritma SMO \textit{from scratch}, ketiga kernel dibandingkan langsung dengan \texttt{sklearn.svm.SVC} pada subsample \textit{stratified} 3.000 baris dan hyperparameter yang identik ($C=1{,}0$, $\texttt{gamma='scale'}$, serta $\texttt{degree=3}$, $\texttt{coef0=1,0}$ untuk Polynomial). Hasil perbandingan pada data validation tercantum pada Tabel~\ref{tab:svm-sklearn}.
@@ -478,7 +511,7 @@ Untuk memvalidasi kesesuaian algoritma SMO \textit{from scratch}, ketiga kernel 
 
 Prediksi SVM \textit{from scratch} mencapai kesamaan 99,5\% hingga 100,0\% dengan \texttt{SVC}, dengan selisih Macro F1 paling besar 0,001. Perbedaan sangat kecil pada kernel Linear dan Polynomial wajar terjadi karena Simplified SMO memilih indeks pasangan kedua secara acak, sedangkan \texttt{SVC} memakai heuristik pemilihan \textit{working set} pada pustaka \texttt{libsvm}. Dari sisi komputasi, \texttt{SVC} jauh lebih cepat karena diimplementasikan dalam bahasa C/C++ dan dapat melatih seluruh 21.847 baris train secara langsung, sedangkan implementasi \textit{from scratch} memakai iterasi Python/NumPy yang mengandalkan \textit{stratified subsampling}.
 
-\TODO{Analisis DTL, Logistic Regression, SVM, dan Naive Bayes (B, C, D, E).}
+\TODO{Analisis DTL, Logistic Regression, dan SVM (B, C, D).}
 
 \subsubsection{Perbandingan Antaralgoritma}
 \TODO{Model terbaik berdasarkan Macro F1, confusion matrix, kelebihan dan kekurangan tiap model pada dataset ini.}
@@ -554,7 +587,22 @@ Gambar~\ref{fig:svm-viz} memperlihatkan perbedaan karakteristik geometris ketiga
 
 \subsubsection{Visualisasi Naive Bayes}
 % Penanggung jawab: E
-\TODO{Graf struktur Naive Bayes, jika dikerjakan. Hapus subbagian ini jika tidak.}
+Struktur Bayesian network yang diasumsikan Naive Bayes digambar dengan matplotlib pada bagian Graf Naive Bayes di notebook dan disimpan ke \path{output/figures/naive_bayes_graph.png}. Hasilnya ditunjukkan pada Gambar~\ref{fig:nb-graph}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.75\textwidth]{naive_bayes_graph.png}
+    \caption{Struktur Naive Bayes. Node \texttt{is\_canceled} adalah parent dari setiap fitur. Node biru adalah fitur yang dibagi menjadi bin kuantil train, sedangkan node hijau adalah fitur yang nilainya langsung dipakai sebagai kategori.}
+    \label{fig:nb-graph}
+\end{figure}
+
+Node \texttt{is\_canceled} adalah satu-satunya parent dari 17 node fitur. Node kelas menyimpan peluang prior pada Persamaan~\eqref{eq:nb-prior}, dan setiap panah mewakili satu tabel peluang bersyarat $P(x_j\mid y)$ berukuran $2\times K_j$ yang dihitung dengan Persamaan~\eqref{eq:nb-likelihood}. Dua node berwarna biru, yaitu \texttt{days\_before\_arrival} dan \texttt{nightly\_rate\_idr}, diubah menjadi 20 bin kuantil. Lima belas fitur lainnya memakai nilai aslinya sebagai kategori.
+
+Graf ini tidak memiliki panah antarfitur (hanya ke parent) sesuai dengan asumsi naive, fitur saling independen jika kelasnya diketahui, sehingga likelihood gabungan cukup dihitung sebagai hasil kali 17 tabel satu dimensi:
+\begin{equation}
+    P(x\mid y=c)=\prod_{j=1}^{17}P(x_j\mid y=c).
+    \label{eq:nb-independen}
+\end{equation}
 
 % =====================================================================
 \clearpage
@@ -580,7 +628,7 @@ Gambar~\ref{fig:svm-viz} memperlihatkan perbedaan karakteristik geometris ketiga
         \TODO{Nama B} & \TODO{NIM} & Modul evaluasi, Decision Tree Learning (C4.5), visualisasi tree. \\
         \TODO{Nama C} & \TODO{NIM} & Logistic Regression, feature selection, dimensionality reduction, kontur log-loss. \\
         Jonathan Alveraldo Bangun & 13524120 & Support Vector Machine, visualisasi SVM. \\
-        \TODO{Nama E} & \TODO{NIM} & Naive Bayes, integrasi notebook, submisi Kaggle, README, laporan. \\
+        Muhammad Jordan Ferimeison & 13524047 & Naive Bayes, integrasi notebook, submisi Kaggle, README, laporan. \\
         \bottomrule
     \end{tabularx}
     \caption{Pembagian tugas anggota kelompok}
