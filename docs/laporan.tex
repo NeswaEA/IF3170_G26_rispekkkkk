@@ -27,6 +27,12 @@
 \setlength{\parskip}{0pt}
 \lstset{language=Python,basicstyle=\ttfamily\footnotesize,keywordstyle=\bfseries,breaklines=true,frame=single,showstringspaces=false,columns=fullflexible,aboveskip=3pt,belowskip=3pt}
 \captionsetup{font=small,labelfont=bf,labelsep=period,skip=6pt}
+% halaman yang hanya berisi tabel/gambar dimulai dari atas, tidak di tengah halaman
+\makeatletter
+\setlength{\@fptop}{0pt}
+\setlength{\@fpsep}{12pt}
+\setlength{\@fpbot}{0pt plus 1fil}
+\makeatother
 \raggedbottom
 \clubpenalty=10000
 \widowpenalty=10000
