@@ -135,7 +135,7 @@ Kompetisi Kaggle menilai submisi dengan Macro F1. Untuk setiap kelas $c\in\{0,1\
     F1_c=\frac{2P_cR_c}{P_c+R_c},\qquad \text{Macro F1}=\frac{F1_0+F1_1}{2}.
     \label{eq:macro-f1}
 \end{equation}
-Kedua kelas berbobot sama, sehingga model yang hanya menebak kelas mayoritas mendapat skor rendah walaupun accuracy-nya tinggi. Karena itu, semua model dipilih berdasarkan Macro F1 pada data validation. Accuracy, precision, recall, dan F1 kelas batal tetap dilaporkan sebagai pembanding.
+Kedua kelas berbobot sama, sehingga model yang hanya menebak kelas mayoritas mendapat skor rendah walaupun accuracy-nya tinggi. Karena itu, semua model dipilih berdasarkan Macro F1 pada data validation. Accuracy, precision, recall, dan F1 kelas batal tetap dilaporkan sebagai pembanding. Seluruh fungsi metrik, pembagian data \textit{stratified train-validation}, dan \textit{stratified $k$-fold cross-validation} dikelompokkan ke dalam modul bersama \path{src/evaluation.py} agar format pengujian dan perbandingan model seragam di seluruh anggota kelompok.
 
 \subsection{Pemahaman Data}\label{sec:eda}
 Target tidak seimbang: 67,2\% pemesanan tidak dibatalkan dan 32,8\% dibatalkan. Gambar~\ref{fig:cancel-rate} memperlihatkan tingkat pembatalan untuk setiap nilai fitur kategorikal dan diskret, sedangkan Gambar~\ref{fig:numeric-dist} membandingkan distribusi fitur kontinu antara pemesanan yang batal dan tidak batal.
@@ -405,7 +405,60 @@ Kelas ini juga memvalidasi masukan. Nilai \texttt{metric} dan \texttt{weights} y
 
 \subsubsection{Decision Tree Learning (C4.5)}
 % Penanggung jawab: B
-\TODO{Gain ratio, split numerik dan kategorikal, penanganan null saat training dan prediksi, pruning, alasan memilih C4.5.}
+Decision Tree Learning (DTL) mengklasifikasikan data dengan mempartisi ruang fitur secara rekursif hingga membentuk struktur pohon keputusan hierarkis. Pada tugas ini, dipilih varian \textbf{C4.5} \cite{quinlan1993} dibandingkan ID3 dan CART. Algoritma ID3 memiliki keterbatasan fundamental: kriteria pemilihannya (\textit{Information Gain}) bias terhadap atribut dengan banyak nilai unik, tidak mendukung atribut numerik kontinu, serta tidak mampu menangani data yang hilang (\textit{missing values}). Di sisi lain, CART \cite{breiman1984} hanya mendukung pembelahan biner dan memakai Gini Impurity. Varian C4.5 dipilih karena: (1) mengoreksi bias ID3 menggunakan rasio perolehan informasi (\textit{Gain Ratio}); (2) mendukung pembelahan multi-arah (\textit{multi-way split}) alami pada atribut kategorikal; serta (3) memiliki mekanisme pembobotan fraksional (\textit{fractional instance weighting}) bawaan yang elegan untuk menangani nilai kosong secara probabilistik tanpa perlu imputasi sintetis buatan.
+
+\paragraph{Representasi Struktur Node.}
+Pohon keputusan dibangun secara rekursif dari kelas \texttt{\_InternalNode} dan \texttt{\_LeafNode}. Setiap node internal menyimpan indeks fitur pemecah, tipe pemecah (numerik biner atau kategorikal multi-cabang), nilai ambang batas (\textit{threshold}) jika fiturnya numerik, kamus cabang anak (\textit{children}), serta distribusi kelas lokal sebagai cadangan (\textit{fallback}). Node daun menyimpan label kelas mayoritas, kamus frekuensi kelas, dan total bobot sampel pada daun tersebut.
+
+\paragraph{Kriteria Pemilihan Atribut (Gain Ratio).}
+Entropi dari suatu himpunan sampel berbobot $S$ dengan kelas $c \in \{0, 1\}$ didefinisikan sebagai:
+\begin{equation}
+    \text{Entropy}(S) = -\sum_{c} p_c \log_2 p_c,\qquad p_c = \frac{\sum_{i \in S,\, y_i = c} w_i}{\sum_{i \in S} w_i}.
+    \label{eq:dtl-entropy}
+\end{equation}
+Untuk atribut $A$, perolehan informasi (\textit{Information Gain}) dihitung hanya pada subset sampel yang nilainya diketahui ($S_{\text{known}}$), lalu dikalikan dengan fraksi kelengkapan $F = |S_{\text{known}}| / |S|$:
+\begin{equation}
+    \text{Gain}(S, A) = F \cdot \left[ \text{Entropy}(S_{\text{known}}) - \sum_{v \in \text{Values}(A)} \frac{|S_v|}{|S_{\text{known}}|} \text{Entropy}(S_v) \right].
+    \label{eq:dtl-gain}
+\end{equation}
+Untuk mencegah pemilihan atribut yang memiliki banyak kategori kecil, C4.5 menormalkan perolehan informasi dengan informasi pemecahan (\textit{Split Information}):
+\begin{equation}
+    \text{SplitInfo}(S, A) = -\sum_{v \in \text{Values}(A)} \frac{|S_v|}{|S|} \log_2 \frac{|S_v|}{|S|}, \qquad
+    \text{GainRatio}(S, A) = \frac{\text{Gain}(S, A)}{\text{SplitInfo}(S, A)}.
+    \label{eq:dtl-gain-ratio}
+\end{equation}
+Atribut dengan Gain Ratio tertinggi dipilih sebagai pemecah node.
+
+\paragraph{Pembelahan Fitur Numerik dan Kategorikal.}
+Untuk fitur kategorikal (\texttt{meal\_package}, \texttt{room\_category}, \texttt{booking\_channel}), C4.5 membuat cabang terpisah untuk setiap nilai kategori unik yang muncul pada data latih. Jika pada saat prediksi muncul nilai kategori baru yang belum pernah dilihat saat pelatihan, pohon mengembalikan prediksi kelas mayoritas lokal pada node internal tersebut.
+
+Untuk fitur numerik kontinu, nilai-nilai sampel yang diketahui diurutkan terlebih dahulu. Titik tengah antara dua nilai unik berturutan dievaluasi sebagai kandidat ambang batas: $t = (x_i + x_{i+1}) / 2$. Pembelahan bersifat biner ($x \leq t$ dan $x > t$). Pembelahan numerik mengevaluasi Gain Ratio biner dan memilih ambang batas terbaik.
+
+\paragraph{Penanganan Missing Values (Fractional Weighting).}
+Berbeda dengan model lain yang memerlukan imputasi pada tahap preprocessing, C4.5 menangani nilai kosong secara langsung menggunakan pembobotan fraksional \cite{quinlan1993}:
+\begin{itemize}
+    \item \textbf{Saat Pelatihan:} Sampel dengan nilai kosong pada atribut pemecah tidak dibuang, melainkan didistribusikan ke seluruh cabang anak dengan bobot pecahan yang disesuaikan menurut proporsi sampel pada masing-masing cabang anak:
+    \begin{equation}
+        w_{\text{child}} = w_{\text{parent}} \times \frac{|S_v|}{|S_{\text{known}}|}.
+        \label{eq:dtl-reweight}
+    \end{equation}
+    \item \textbf{Saat Prediksi:} Jika sebuah sampel memiliki nilai kosong pada atribut penguji, sampel diteruskan ke semua cabang anak secara fraksional (Cuplikan~\ref{lst:dtl-fractional}). Distribusi probabilitas kelas dari setiap daun yang dicapai diagregasikan secara terbobot untuk menghasilkan probabilitas akhir.
+\end{itemize}
+
+\begin{lstlisting}[caption={Perutean fraksional pada \texttt{C45Classifier.\_predict\_one\_proba}},label={lst:dtl-fractional}]
+if is_missing:
+    res = {cls: 0.0 for cls in self.classes_}
+    total_samples = node.n_samples if node.n_samples > 0 else 1.0
+    for child in node.children.values():
+        child_prop = child.n_samples / total_samples
+        child_res = self._predict_one_proba(x, child, weight * child_prop)
+        for cls, prob in child_res.items():
+            res[cls] += prob
+    return res
+\end{lstlisting}
+
+\paragraph{Peluang Prediksi dan Pengendali Overfitting.}
+Method \texttt{predict\_proba} mengembalikan peluang kelas batal (array 1D) dari rasio bobot kelas 1 di daun penampung. Prediksi kelas biner pada \texttt{predict} ditentukan oleh pembandingan peluang dengan \texttt{threshold}. Pengendali \textit{overfitting} mencakup \textit{pre-pruning} (\texttt{max\_depth}, \texttt{min\_samples\_split}, \texttt{min\_samples\_leaf}) serta pemangkasan pohon \textit{post-pruning} (\texttt{ccp\_alpha}) pada Subbab~\ref{sec:dtl-ccp}.
 
 \subsubsection{Logistic Regression}
 % Penanggung jawab: C
@@ -564,12 +617,14 @@ Pengali dipilih pada data validation yang sama, sehingga hasilnya diuji ulang de
 
 Model akhir KNN memakai $k=21$, voting \texttt{distance}, jarak Manhattan, serta pengali 3 dan 2 untuk kedua fitur tersebut. Model ini mencapai Macro F1 0,843 dan accuracy 0,865. Untuk kelas batal, precision 0,823, recall 0,747, dan F1 0,783. Dari 1.789 pemesanan yang batal di validation, 452 tidak terdeteksi, sedangkan 287 pemesanan yang tidak batal diprediksi batal.
 
+\paragraph{Decision Tree Learning (C4.5).}
+Tujuh konfigurasi C4.5 dicoba, dengan \texttt{max\_depth} antara 12 dan 18, \texttt{min\_samples\_split} antara 20 dan 30, \texttt{min\_samples\_leaf} antara 8 dan 12, serta \texttt{ccp\_alpha} antara 0,0004 dan 0,0008. Untuk setiap konfigurasi, threshold \texttt{predict\_proba} dicari pada rentang 0,28 sampai 0,42, karena kelas batal hanya 32,8\% dari data. Hasilnya berada dalam rentang sempit, yaitu Macro F1 0,808 sampai 0,816. Konfigurasi terbaik adalah \texttt{max\_depth} $=15$, \texttt{min\_samples\_split} $=20$, \texttt{min\_samples\_leaf} $=8$, dan \texttt{ccp\_alpha} $=0{,}0004$ dengan threshold 0,38. Pohon akhir memiliki 153 daun dan mencapai Macro F1 0,816, accuracy 0,838, precision kelas batal 0,748, dan recall 0,761. Dengan threshold 0,5, Macro F1 model yang sama 0,808. Threshold dipilih pada data validation yang sama, sehingga angka 0,816 sedikit optimistis.
+
 \paragraph{SVM.}
 Tuning dilakukan menggunakan \textit{stratified subsample} sebanyak 3.000 baris data train (\texttt{max\_samples=3000}, \texttt{max\_passes=5}, \texttt{random\_state=42}) agar eksperimen berjalan cepat dengan memori ringan, lalu dievaluasi pada seluruh 5.462 baris validation. Grid yang diuji mencakup ketiga kernel wajib: Linear dengan $C \in \{0{,}1,\; 1{,}0,\; 10{,}0\}$, Polynomial dengan $\texttt{degree} \in \{2, 3\}$ dan $C \in \{1{,}0,\; 10{,}0\}$ ($\texttt{gamma='scale'}$, $\texttt{coef0=1,0}$), serta Gaussian (RBF) dengan $C \in \{1{,}0,\; 10{,}0\}$ dan $\texttt{gamma} \in \{\texttt{'scale'},\; 0{,}1\}$.
 
-Pada pengaturan dasar ($C=1{,}0$, $\texttt{gamma='scale'}$), kernel non-linear memberikan performa Macro F1 yang lebih tinggi dibandingkan kernel linear, yaitu Polynomial (0,768) dan Gaussian/RBF (0,763) dibandingkan Linear (0,741). Hal ini menunjukkan bahwa pola pemisahan antara pemesanan yang dibatalkan dan tidak dibatalkan bersifat non-linear. Konfigurasi terbaik dari keseluruhan grid tuning adalah \TODO{isi kernel, C, degree/gamma, Macro F1, Accuracy, Precision, Recall, dan jumlah support vector dari hasil run final main.ipynb}.
+Pada pengaturan dasar ($C=1{,}0$, $\texttt{gamma='scale'}$), kernel non-linear memberikan performa Macro F1 yang lebih tinggi dibandingkan kernel linear, yaitu Polynomial (0,768) dan Gaussian/RBF (0,763) dibandingkan Linear (0,741). Hal ini menunjukkan bahwa pola pemisahan antara pemesanan yang dibatalkan dan tidak dibatalkan bersifat non-linear. Konfigurasi terbaik dari keseluruhan grid tuning adalah kernel Gaussian (RBF) dengan $C=10$ dan $\texttt{gamma='scale'}$, yang mencapai Macro F1 0,777, accuracy 0,814, precision kelas batal 0,764, dan recall 0,624 dengan 1.381 support vector. Menaikkan $C$ dari 1 ke 10 terutama menaikkan recall kelas batal (0,569 menjadi 0,624).
 
-\TODO{Grid dan hasil tuning DTL, Logistic Regression, SVM, dan Naive Bayes (B, C, D, E).}
 
 \paragraph{Logistic Regression.} Tuning dilakukan dalam dua tahap dengan maksimal 30 epoch dan \texttt{tol} $10^{-5}$. Tahap pertama mencari learning rate $\eta\in\{0{,}005;\,0{,}01;\,0{,}05;\,0{,}1\}$ dan \texttt{batch\_size} $\in\{1,32,256\}$ tanpa regularisasi. Kombinasi terbaik adalah $\eta=0{,}005$ dengan \texttt{batch\_size=1} (Macro F1 0,747). Dengan \texttt{batch\_size=1}, learning rate yang lebih besar membuat update terlalu berisik, sehingga Macro F1 turun menjadi 0,726 pada $\eta=0{,}05$ dan 0,693 pada $\eta=0{,}1$. \textit{Mini-batch} 32 dengan $\eta=0{,}1$ hanya 0,002 lebih rendah, tetapi sekitar 20 kali lebih cepat karena jumlah update per epoch jauh lebih sedikit.
 
@@ -617,8 +672,8 @@ Model akhir Logistic Regression memakai Elastic Net dengan $\lambda=10^{-4}$, \t
         \midrule
         KNN & From scratch & 0,865 & 0,783 & 0,843 & 14,5 \\
             & scikit-learn & 0,865 & 0,783 & 0,843 & 0,4 \\
-        DTL & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+        DTL & From scratch & 0,838 & 0,754 & 0,816 & 7,6 \\
+            & scikit-learn & 0,851 & 0,775 & 0,831 & 0,1 \\
         Logistic Regression & From scratch & 0,790 & 0,644 & 0,747 & 10,9 \\
             & scikit-learn & 0,786 & 0,636 & 0,742 & 5,1 \\
         SVM & From scratch & 0,814 & 0,687 & 0,777 & 13,7 \\
@@ -633,6 +688,11 @@ Model akhir Logistic Regression memakai Elastic Net dengan $\lambda=10^{-4}$, \t
 Waktu pada Tabel~\ref{tab:perbandingan-sklearn} mencakup \texttt{fit} dan \texttt{predict} pada data validation, sehingga dapat sedikit berbeda setiap kali dijalankan.
 
 \paragraph{KNN.} KNN \textit{from scratch} dibandingkan dengan \texttt{KNeighborsClassifier} pada parameter yang sama ($k=21$, \texttt{distance}, Manhattan). scikit-learn tidak memiliki parameter bobot fitur, sehingga \texttt{KNeighborsClassifier} diberi data yang sudah dikalikan dengan pengali yang sama. Prediksi keduanya identik pada seluruh 5.462 baris validation, sehingga semua metriknya sama. Kesamaan ini juga diperiksa pada kombinasi lain, yaitu Euclidean, Manhattan, dan Minkowski ($p=3$) dengan kedua cara voting. Nilai \texttt{predict\_proba} dapat berbeda pada sebagian kecil baris ketika beberapa tetangga memiliki jarak yang persis sama di batas ke-$k$, karena tetangga yang terpilih dapat berbeda. Perbedaan ini tidak mengubah label prediksi. Implementasi \textit{from scratch} sekitar 30 kali lebih lambat karena menghitung jarak ke seluruh data train secara \textit{brute force} dengan NumPy, sedangkan scikit-learn memakai rutin yang sudah dioptimasi.
+
+\paragraph{Decision Tree Learning (C4.5).}
+C4.5 \textit{from scratch} dibandingkan dengan \texttt{DecisionTreeClassifier} (\texttt{criterion='entropy'}) dengan \texttt{max\_depth}, \texttt{min\_samples\_split}, \texttt{min\_samples\_leaf}, dan \texttt{ccp\_alpha} yang sama serta threshold 0,38. scikit-learn mencapai Macro F1 0,831 dan C4.5 \textit{from scratch} 0,816, dengan prediksi identik pada 92,3\% baris validation. Pada threshold 0,5, Macro F1 keduanya 0,822 dan 0,808.
+
+Perbedaan ini berasal dari cara membangun pohon dan data masukannya. scikit-learn memakai CART dengan split biner, sehingga membutuhkan matriks 31 kolom hasil imputasi dan \textit{one-hot encoding}. C4.5 \textit{from scratch} dilatih langsung pada data mentah, memakai gain ratio dengan split multiway untuk atribut kategorikal, dan membagi baris dengan nilai kosong ke semua cabang secara proporsional. Nilai \texttt{ccp\_alpha} kedua implementasi juga tidak setara: pada implementasi ini $\alpha$ dihitung dalam satuan jumlah sampel yang salah klasifikasi, sedangkan scikit-learn memakai impurity, sehingga jumlah daunnya berbeda (153 dan 178). scikit-learn jauh lebih cepat (sekitar 0,1 detik dibanding 7,6 detik) karena pembentukan pohonnya dikompilasi, sedangkan pencarian split \textit{from scratch} berjalan dalam loop Python.
 
 \paragraph{Naive Bayes.} \texttt{CategoricalNB} tidak menerima nilai kosong, sehingga kesetaraan implementasi diuji setelah nilai kosong dan kategori yang tidak dikenal diisi dengan modus pada kedua masukan. Pada masukan yang sama, peluang yang dihitung kedua implementasi berbeda paling banyak $6{,}33\times10^{-15}$ dan prediksinya identik pada seluruh baris validation. Macro F1 keduanya adalah 0,740. Implementasi utama \textit{from scratch}, yang melewati nilai kosong alih-alih mengimputasinya, mencapai Macro F1 0,744. Selisih ini menunjukkan dampak strategi penanganan missing values pada split tersebut, bukan perbedaan rumus Naive Bayes. Pada pengujian imputasi, waktu implementasi Naive Bayes \textit{from scratch} juga lebih lambat.
 
@@ -656,8 +716,6 @@ Untuk memvalidasi kesesuaian algoritma SMO \textit{from scratch}, ketiga kernel 
 \end{table}
 
 Prediksi SVM \textit{from scratch} mencapai kesamaan 99,5\% hingga 100,0\% dengan \texttt{SVC}, dengan selisih Macro F1 paling besar 0,001. Perbedaan sangat kecil pada kernel Linear dan Polynomial wajar terjadi karena Simplified SMO memilih indeks pasangan kedua secara acak, sedangkan \texttt{SVC} memakai heuristik pemilihan \textit{working set} pada pustaka \texttt{libsvm}. Dari sisi komputasi, \texttt{SVC} jauh lebih cepat karena diimplementasikan dalam bahasa C/C++ dan dapat melatih seluruh 21.847 baris train secara langsung, sedangkan implementasi \textit{from scratch} memakai iterasi Python/NumPy yang mengandalkan \textit{stratified subsampling}.
-
-\TODO{Analisis DTL, Logistic Regression, dan SVM (B, C, D).}
 
 \paragraph{Logistic Regression.} Logistic Regression \textit{from scratch} dibandingkan dengan \texttt{LogisticRegression} dari scikit-learn untuk keempat pilihan regularisasi, masing-masing dengan $\lambda$ terbaik ($10^{-4}$). Kedua implementasi diberi fungsi objektif yang sama. Parameter \texttt{C} pada scikit-learn adalah kebalikan kekuatan regularisasi dan dikalikan dengan jumlah loss, bukan rata-ratanya, sehingga Persamaan~\ref{eq:lr-penalti} setara dengan $C=1/(\lambda n)$. Nilai \texttt{l1\_ratio} dibuat sama, dan solver \texttt{saga} dipakai karena mendukung L1 dan Elastic Net. Model tanpa regularisasi memakai $C=\infty$.
 
@@ -710,9 +768,74 @@ Threshold optimal dekat dengan nilai teori 2/3. Kurva biaya cukup datar antara 0
 
 \TODO{Jika model terbaik bukan KNN, ulangi analisis ini dengan \texttt{threshold\_report()} pada model terbaik.}
 
-\subsubsection{Visualisasi Decision Tree}
+\subsubsection{Visualisasi Decision Tree (\texorpdfstring{Top-$N$}{Top-N} Percabangan)}
 % Penanggung jawab: B
-\TODO{Gambar tree top-N.}
+Sesuai spesifikasi tugas besar, representasi struktur pohon keputusan divisualisasikan dalam dua format: representasi teks hierarkis melalui method \texttt{print\_tree()} dan diagram grafis pohon melalui method \texttt{plot\_tree()}. Untuk menjaga keterbacaan pada pohon yang dalam, kedua fungsi mendukung parameter \texttt{max\_depth} untuk membatasi visualisasi hingga top-$N$ level percabangan teratas.
+
+Gambar~\ref{fig:dtl-tree} menampilkan visualisasi percabangan hingga kedalaman 3 ($N=3$) dari model C4.5 terbaik. Setiap kotak merepresentasikan node internal atau daun, yang memuat nama fitur penguji atau label kelas prediksi, ambang batas pembelahan, serta sebaran bobot kelas.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.9\textwidth]{dtl_tree.png}
+    \caption{Visualisasi top-3 percabangan pohon keputusan C4.5 pada data latih.}
+    \label{fig:dtl-tree}
+\end{figure}
+
+Struktur percabangan teratas pohon mencerminkan korelasi yang ditemukan pada tahap analisis data (Subbab~\ref{sec:eda}):
+\begin{itemize}
+    \item \textbf{Akar Utama (\textit{Root Node}):} Fitur \texttt{days\_before\_arrival} terpilih sebagai pemecah pada akar pohon dengan ambang batas $\approx 58$ hari. Pemesanan yang dibuat jauh hari sebelum kedatangan memiliki risiko pembatalan yang jauh lebih tinggi.
+    \item \textbf{Percabangan Tingkat 1:} Pada cabang kiri (pemesanan mendadak, $\leq 58$ hari), fitur pemecah berikutnya adalah \texttt{special\_requests}. Tamu yang memiliki permintaan khusus hampir tidak pernah membatalkan pesanan. Pada cabang kanan (pemesanan jauh hari, $> 58$ hari), faktor penentu berikutnya mencakup kanal pemesanan (\texttt{booking\_channel}) dan harga kamar (\texttt{nightly\_rate\_idr}).
+\end{itemize}
+Visualisasi ini mengonfirmasi bahwa C4.5 secara otomatis menempatkan fitur-fitur yang paling diskriminatif pada posisi teratas pohon keputusan.
+
+\subsubsection{Optimasi Model Decision Tree (Cost-Complexity Pruning)}\label{sec:dtl-ccp}
+% Penanggung jawab: B
+Sebagai pemenuhan bonus optimasi model (Bonus 6 pada spesifikasi tugas besar), diimplementasikan algoritma \textbf{Cost-Complexity Pruning (CCP)} \cite{breiman1984, quinlan1993} pada kelas \texttt{C45Classifier}.
+
+\paragraph{Formulasi Matematis.}
+Untuk sembarang pohon keputusan $T$, ukuran \textit{cost-complexity} didefinisikan sebagai galat klasifikasi pada data latih $R(T)$ ditambah penalti proporsional terhadap jumlah daun $|T|$:
+\begin{equation}
+    R_\alpha(T) = R(T) + \alpha \cdot |T|,
+    \label{eq:ccp-cost}
+\end{equation}
+dengan $\alpha \geq 0$ adalah parameter regularisasi kompleksitas. Jika $\alpha = 0$, pohon penuh tanpa pemangkasan dipertahankan. Saat $\alpha$ meningkat, pohon dengan daun yang lebih sedikit lebih disukai. Untuk setiap node internal $t$ dengan subtree $T_t$, pemangkasan $T_t$ menjadi sebuah daun $t$ dilakukan jika biaya penalti kompleksitas melebihi penurunan galat klasifikasi:
+\begin{equation}
+    \alpha_{\text{eff}}(t) = \frac{R(t) - R(T_t)}{|T_t| - 1}.
+    \label{eq:ccp-alpha-eff}
+\end{equation}
+Subtree $T_t$ dipangkas jika $\alpha \geq \alpha_{\text{eff}}(t)$.
+
+\paragraph{Eksperimen Empiris dan Hasil.}
+Eksperimen pemangkasan dijalankan dengan memvariasikan $\alpha \in \{0{,}0, 0{,}0004, 0{,}5, 1{,}0, 2{,}0, 5{,}0\}$ pada konfigurasi akhir C4.5 (\texttt{max\_depth} $=15$, threshold 0,38). Pengaruh pemangkasan terhadap ukuran pohon, performa data latih, dan generalisasi data validasi dirangkum pada Tabel~\ref{tab:dtl-ccp} dan Gambar~\ref{fig:dtl-ccp}.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}r r r r r l@{}}
+        \toprule
+        $\alpha$ & Daun & Train F1 & Val F1 & Selisih & Keterangan \\
+        \midrule
+        0,0000 & 473 & 0,8303 & 0,8110 & 0,0193 & Tanpa pruning \\
+        0,0004 & 153 & 0,8299 & 0,8165 & 0,0134 & Konfigurasi akhir \\
+        0,5000 & 143 & 0,8298 & 0,8159 & 0,0138 & \\
+        1,0000 & 133 & 0,8292 & 0,8165 & 0,0127 & \\
+        2,0000 & 105 & 0,8258 & 0,8136 & 0,0123 & \\
+        5,0000 & 63 & 0,8169 & 0,8063 & 0,0106 & Mulai underfitting \\
+        \bottomrule
+    \end{tabular}
+    \caption{Pengaruh Cost-Complexity Pruning terhadap kompleksitas dan performa C4.5.}
+    \label{tab:dtl-ccp}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{dtl_ccp_optimization.png}
+    \caption{Penyusutan kompleksitas pohon dan dinamika \textit{bias-variance tradeoff} terhadap parameter $\alpha$.}
+    \label{fig:dtl-ccp}
+\end{figure}
+
+\paragraph{Analisis.}
+Tanpa pruning ($\alpha=0$), pohon memiliki 473 daun dengan Macro F1 validation 0,811 dan selisih train dengan validation 0,019. Nilai $\alpha=0{,}0004$ memangkas pohon menjadi 153 daun (68\% lebih sedikit). Nilai $\alpha$ sekecil ini hanya menghapus cabang yang tidak menurunkan kesalahan sama sekali, tetapi Macro F1 validation naik menjadi 0,8165 dan selisihnya turun menjadi 0,013. Nilai $\alpha=0{,}5$ dan $1$ memberi 143 dan 133 daun dengan Macro F1 yang hampir sama. Pada $\alpha=2$ (105 daun) Macro F1 mulai turun, dan pada $\alpha=5$ (63 daun) turun menjadi 0,806 karena pohon terlalu sederhana. Jadi, pruning dengan $\alpha$ kecil membuat pohon jauh lebih ringkas sekaligus sedikit menaikkan Macro F1 validation.
 
 \subsubsection{Kontur Log-Loss Logistic Regression}
 % Penanggung jawab: C
@@ -786,7 +909,7 @@ Graf ini tidak memiliki panah antarfitur (hanya ke parent) sesuai dengan asumsi 
         \textbf{Nama Lengkap} & \textbf{NIM} & \textbf{Tugas/Kontribusi} \\
         \midrule
         Neswa Eka Anggara & 13524136 & EDA, pipeline preprocessing, KNN, \textit{cost-sensitive classification}. \\
-        \TODO{Nama B} & \TODO{NIM} & Modul evaluasi, Decision Tree Learning (C4.5), visualisasi tree. \\
+        Reysha Syafitri Mulya Ramadhan & 13524137 & Modul evaluasi bersama, Decision Tree Learning (C4.5), visualisasi tree, optimasi model (CCP). \\
         Ramadhian Nabil Firdaus Gumay & 13524126 & Logistic Regression, feature selection, dimensionality reduction, kontur log-loss. \\
         Jonathan Alveraldo Bangun & 13524120 & Support Vector Machine, visualisasi SVM. \\
         Muhammad Jordan Ferimeison & 13524047 & Naive Bayes, integrasi notebook, submisi Kaggle, README, laporan. \\
@@ -804,6 +927,12 @@ Tim Asisten Laboratorium Inteligensi Artifisial, ``Spesifikasi Tugas Besar 2 IF3
 
 \bibitem{sklearn}
 F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine Learning in Python,'' \emph{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+
+\bibitem{quinlan1993}
+J.~R. Quinlan, \emph{C4.5: Programs for Machine Learning}, San Mateo, CA: Morgan Kaufmann Publishers, 1993.
+
+\bibitem{breiman1984}
+L.~Breiman, J.~H. Friedman, R.~A. Olshen, dan C.~J. Stone, \emph{Classification and Regression Trees}, Belmont, CA: Wadsworth \& Brooks/Cole, 1984.
 
 % \TODO: tambahkan salindia kuliah dan sumber internet yang dipakai di kode (dikumpulkan oleh E).
 
