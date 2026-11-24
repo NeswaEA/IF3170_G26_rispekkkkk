@@ -229,11 +229,75 @@ Tiga fitur kategorikal di-\textit{one-hot encode} dengan kategori yang dipelajar
 
 \subsubsection{Feature Selection}
 % Penanggung jawab: C
-\TODO{Metode (mutual information, korelasi), kriteria, dan hasilnya.}
+Feature selection memakai pendekatan filter, yaitu setiap fitur dinilai dari hubungannya dengan target tanpa melibatkan model. Ukuran yang dipakai adalah \textit{mutual information} (MI) antara setiap kolom hasil encoding dan \texttt{is\_canceled}. MI dipilih karena dapat dipakai untuk fitur numerik maupun biner, dan juga dapat menangkap hubungan yang tidak linear. Kolom yang hanya berisi 0 dan 1 dihitung sebagai fitur diskret. MI dihitung dengan \texttt{mutual\_info\_classif} dari scikit-learn \cite{sklearn} pada data train saja, dan korelasi Pearson ditampilkan sebagai pembanding. Tabel~\ref{tab:mi} menunjukkan enam fitur dengan MI tertinggi.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l r r@{}}
+        \toprule
+        Fitur & MI & Korelasi \\
+        \midrule
+        \texttt{days\_before\_arrival} & 0,106 & 0,430 \\
+        \texttt{special\_requests} & 0,039 & $-0{,}251$ \\
+        \texttt{nightly\_rate\_idr} & 0,030 & 0,132 \\
+        \texttt{arrival\_year} & 0,023 & 0,179 \\
+        \texttt{arrival\_month} & 0,019 & $-0{,}017$ \\
+        \texttt{prior\_completed\_bookings} & 0,012 & $-0{,}058$ \\
+        \bottomrule
+    \end{tabular}
+    \caption{Enam fitur dengan \textit{mutual information} tertinggi terhadap \texttt{is\_canceled} pada data train.}
+    \label{tab:mi}
+\end{table}
+
+Urutan ini sesuai dengan temuan pada Subbab~\ref{sec:eda}, dengan \texttt{days\_before\_arrival} sebagai fitur paling relevan. \texttt{arrival\_month} memiliki MI cukup tinggi, tetapi korelasinya hampir nol. Hal ini terjadi karena tingkat pembatalan naik dan turun mengikuti bulan (tertinggi pada Juli dan terendah pada Januari), sehingga hubungannya tidak linear. Di sisi lain, 12 dari 31 kolom memiliki MI di bawah 0,001, yaitu ketujuh kolom \texttt{room\_category}, \texttt{meal\_package} \texttt{Full Board} dan \texttt{Room Only}, \texttt{booking\_channel} \texttt{Airline} dan \texttt{Offline Agent}, serta \texttt{prior\_cancellations}. Kolom-kolom ini hampir tidak memberi informasi tentang pembatalan.
+
+Kriteria seleksinya adalah mengambil $k$ fitur dengan MI tertinggi menggunakan \texttt{SelectKBest}. Langkah ini ditambahkan sebagai opsi \texttt{select\_k} pada \texttt{build\_preprocessor()} sehingga dapat dinyalakan atau dimatikan. Pengaruhnya terhadap model dibahas bersama PCA pada subbab berikutnya.
 
 \subsubsection{Dimensionality Reduction}
 % Penanggung jawab: C
-\TODO{Explained variance PCA dan keputusan dipakai atau tidak.}
+PCA diterapkan pada 31 kolom keluaran pipeline yang sudah distandardisasi, dan di-fit pada data train saja. Gambar~\ref{fig:pca} menunjukkan explained variance kumulatifnya. Komponen pertama hanya menjelaskan 13,9\% variance, dan dibutuhkan 12, 14, dan 18 komponen untuk mempertahankan 90\%, 95\%, dan 99\% variance. Variance tersebar di banyak komponen karena sebagian besar fitur tidak saling berkorelasi kuat, sehingga PCA tidak dapat meringkas data ke sedikit komponen.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.7\textwidth]{pca_explained_variance.png}
+    \caption{Explained variance kumulatif PCA pada data train. Garis putus-putus menandai 95\%.}
+    \label{fig:pca}
+\end{figure}
+
+Feature selection dan PCA kemudian diuji dengan Logistic Regression (lr 0,1, \textit{batch} 32, 30 epoch). Hasilnya ditunjukkan pada Tabel~\ref{tab:fs-pca}.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l r r@{}}
+        \toprule
+        Pengaturan & Jumlah fitur & Macro F1 \\
+        \midrule
+        Tanpa feature selection dan PCA & 31 & 0,745 \\
+        MI top-15 & 15 & 0,745 \\
+        MI top-20 & 20 & 0,747 \\
+        PCA 90\% & 12 & 0,726 \\
+        PCA 95\% & 14 & 0,744 \\
+        MI top-20 dan PCA 95\% & 12 & 0,746 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Pengaruh feature selection dan PCA terhadap Macro F1 Logistic Regression pada data validation.}
+    \label{tab:fs-pca}
+\end{table}
+
+Selain PCA 90\%, semua pengaturan memberi Macro F1 antara 0,744 dan 0,747. Selisih sekecil ini masih dalam variasi satu pembagian data, sehingga feature selection maupun PCA tidak memberi peningkatan yang berarti. Karena itu, pipeline utama tetap memakai 31 fitur tanpa feature selection dan PCA. Jumlah fitur ini sudah kecil dibandingkan 21.847 baris train, dan model tetap dapat memakai semua informasi yang ada. Keduanya tetap disediakan sebagai opsi pada \texttt{build\_preprocessor()} (Cuplikan~\ref{lst:fs-pca}), misalnya untuk mempercepat model yang memakai jarak atau kernel.
+
+\begin{lstlisting}[caption={Opsi feature selection dan PCA pada \texttt{build\_preprocessor()}},label={lst:fs-pca}]
+if select_k is None and pca is None:
+    return base
+steps = [base]
+if select_k is not None:
+    steps.append(SelectKBest(_mi_score_func, k=select_k))
+if pca is not None:
+    steps.append(PCA(n_components=pca, random_state=random_state))
+return make_pipeline(*steps)
+\end{lstlisting}
 
 \subsubsection{Penanganan Class Imbalance}
 Rasio kelas 67:33 tergolong ketidakseimbangan sedang. Fungsi \texttt{resample()} disediakan untuk data train, dengan dua mode: \texttt{'over'} menduplikasi baris kelas minoritas secara acak hingga jumlahnya sama dengan kelas mayoritas, sedangkan \texttt{'under'} membuang sebagian baris kelas mayoritas. Fungsi ini menerima DataFrame maupun array hasil pipeline.
@@ -398,15 +462,135 @@ Method \texttt{predict\_proba} mengembalikan peluang kelas batal (array 1D) dari
 
 \subsubsection{Logistic Regression}
 % Penanggung jawab: C
-\TODO{Sigmoid, log-loss, gradient ascent, regularisasi L1, L2, dan Elastic Net.}
+Logistic Regression memodelkan peluang pemesanan dibatalkan dengan fungsi sigmoid dari kombinasi linear fitur:
+\begin{equation}
+    p_i=\hat{P}(y_i=1\mid x_i)=\sigma(b_0+b^\top x_i),\qquad \sigma(z)=\frac{1}{1+e^{-z}}.
+    \label{eq:lr-sigmoid}
+\end{equation}
+Untuk $z$ negatif yang besar, $e^{-z}$ dapat \textit{overflow}. Karena itu, sigmoid dihitung sebagai $e^{z}/(1+e^{z})$ jika $z<0$ dan dengan rumus biasa jika $z\ge 0$.
+
+Bobot dicari dengan memaksimalkan \textit{log conditional likelihood} (LCL) pada data train:
+\begin{equation}
+    \text{LCL}=\sum_{i=1}^{n}\big[y_i\log p_i+(1-y_i)\log(1-p_i)\big],
+    \qquad \frac{\partial\,\text{LCL}}{\partial b_j}=\sum_{i=1}^{n}(y_i-p_i)\,x_{ij}.
+    \label{eq:lr-lcl}
+\end{equation}
+Memaksimalkan LCL sama dengan meminimalkan log-loss, yaitu $-\text{LCL}/n$. Training memakai \textit{stochastic gradient ascent}. Bobot awal bernilai 0, urutan data diacak di setiap epoch, lalu bobot diperbarui untuk setiap data dengan learning rate $\eta$:
+\begin{equation}
+    b_j \leftarrow b_j+\eta\,(y_i-p_i)\,x_{ij}.
+    \label{eq:lr-sga}
+\end{equation}
+Parameter \texttt{batch\_size} memperumum aturan ini. Untuk \textit{mini-batch} $B$, suku $(y_i-p_i)x_{ij}$ diganti dengan rata-ratanya pada $B$. \texttt{batch\_size=1} sama persis dengan Persamaan~\ref{eq:lr-sga}, sedangkan \texttt{batch\_size=None} memakai seluruh data train sekaligus (\textit{full batch}).
+
+Dengan regularisasi, fungsi yang diminimalkan menjadi
+\begin{equation}
+    J(b)=-\frac{1}{n}\,\text{LCL}+\lambda\Big(\rho\,\lVert b\rVert_1+\frac{1-\rho}{2}\lVert b\rVert_2^2\Big),
+    \label{eq:lr-penalti}
+\end{equation}
+dengan $\lambda$ adalah \texttt{lam} dan $\rho$ bernilai 1 untuk L1, 0 untuk L2, dan \texttt{l1\_ratio} untuk Elastic Net \cite{zou2005}. Bias $b_0$ tidak ikut diregularisasi. Bagian L2 digabung ke dalam langkah gradien sebagai \textit{weight decay}, yaitu setiap bobot juga dikurangi $\eta\lambda(1-\rho)b_j$ \cite{elkan2014}. Bagian L1 tidak dapat diturunkan di titik 0, sehingga diterapkan setelah langkah gradien dengan \textit{soft-thresholding} \cite{duchi2009}:
+\begin{equation}
+    b_j \leftarrow \operatorname{sign}(b_j)\,\max\big(|b_j|-\eta\lambda\rho,\;0\big).
+    \label{eq:lr-soft}
+\end{equation}
+Bobot yang nilainya lebih kecil dari $\eta\lambda\rho$ langsung menjadi tepat 0, sehingga L1 dapat membuang fitur yang tidak berguna. Elastic Net menerapkan kedua langkah tersebut. Cuplikan~\ref{lst:lr-fit} menunjukkan satu langkah update.
+
+\begin{lstlisting}[caption={Satu langkah update pada \texttt{LogisticRegression.fit}},label={lst:lr-fit}]
+err = yb - _sigmoid(Xb @ self.coef_ + self.intercept_)
+self.intercept_ += self.lr * err.mean()
+grad = Xb.T @ err / len(idx)
+if self.penalty is None:
+    self.coef_ += self.lr * grad
+    continue
+rho = self._rho()
+self.coef_ += self.lr * (grad - self.lam * (1 - rho) * self.coef_)
+if rho > 0:
+    shrink = self.lr * self.lam * rho
+    self.coef_ = np.sign(self.coef_) * np.maximum(np.abs(self.coef_) - shrink, 0)
+\end{lstlisting}
+
+Training berhenti setelah \texttt{epochs} epoch, atau lebih awal jika parameter \texttt{tol} diisi dan perubahan nilai $J(b)$ antarepoch lebih kecil dari \texttt{tol}. Jika \texttt{record\_history=True}, bobot, bias, dan nilai $J(b)$ di setiap epoch disimpan untuk keperluan visualisasi kontur pada Subbab~\ref{sec:bonus}. Prediksi bernilai 1 jika $p_i$ lebih besar atau sama dengan threshold, yang secara bawaan 0,5.
 
 \subsubsection{Support Vector Machine}
 % Penanggung jawab: D
-\TODO{Soft-margin dual, SMO, kernel Linear, Polynomial, Gaussian, strategi untuk data besar.}
+Support Vector Machine (\texttt{SVM}) yang kami implementasikan menggunakan formulasi \textit{dual soft-margin SVM} dengan variabel \textit{slack}. Secara internal, label kelas biner $y_i \in \{0, 1\}$ dipetakan menjadi $y_i \in \{-1, +1\}$. Model mencari vektor pengali Lagrange $\alpha = (\alpha_1, \dots, \alpha_N)$ yang memaksimalkan fungsi objektif dual:
+\begin{equation}
+    Q(\alpha) = \sum_{i=1}^{N}\alpha_i - \frac{1}{2}\sum_{i=1}^{N}\sum_{j=1}^{N}\alpha_i\alpha_j y_i y_j K(x_i, x_j),
+    \label{eq:svm-dual}
+\end{equation}
+dengan kendala $0 \le \alpha_i \le C$ untuk setiap $i$ dan $\sum_{i=1}^{N}\alpha_i y_i = 0$. Parameter $C > 0$ mengatur keseimbangan antara lebar \textit{margin} dan penalti terhadap pelanggaran \textit{margin}.
+
+Kelas \texttt{SVM} mendukung tiga fungsi kernel $K(x_i, x_j)$ yang seluruhnya dihitung secara \textit{vectorized} dengan NumPy:
+\begin{equation}
+    K_{\text{Linear}}(x,z) = x^\top z,\quad
+    K_{\text{Poly}}(x,z) = (\gamma\, x^\top z + r)^p,\quad
+    K_{\text{RBF}}(x,z) = \exp\!\big(-\gamma\lVert x - z\rVert^2\big),
+    \label{eq:svm-kernel}
+\end{equation}
+dengan $p$ adalah derajat polinomial (\texttt{degree}), $r$ adalah konstanta bebas (\texttt{coef0}), dan $\gamma$ dapat berupa \texttt{'scale'} ($\frac{1}{d\cdot\text{Var}(X)}$), \texttt{'auto'} ($\frac{1}{d}$), maupun angka eksplisit.
+
+Persoalan \textit{quadratic programming} pada Persamaan~\eqref{eq:svm-dual} diselesaikan dengan algoritma \textit{Simplified Sequential Minimal Optimization} (SMO). Pada setiap iterasi, pasangan $(\alpha_i, \alpha_j)$ diperbarui apabila titik ke-$i$ melanggar kondisi KKT melebihi toleransi \texttt{tol}, dengan batas kotak $[L, H]$ yang menjaga kendala $0 \le \alpha_k \le C$ dan $\sum \alpha_k y_k = 0$. Untuk mempercepat iterasi, vektor galat $E = f(X) - y$ disimpan dalam \textit{cache} dan diperbarui secara inkremental menggunakan kolom matriks kernel $K_{:,i}$ dan $K_{:,j}$ (Cuplikan~\ref{lst:svm-smo}).
+
+Setelah konvergen, hanya titik dengan $\alpha_i > 10^{-5}$ yang disimpan sebagai \textit{support vector}. Nilai bias $b$ dihitung sebagai rata-rata dari seluruh \textit{support vector} yang tepat berada pada margin ($10^{-5} < \alpha_i < C - 10^{-5}$):
+\begin{equation}
+    b = y_{sv} - \sum_{k \in SV} \alpha_k y_k K(x_k, x_{sv}).
+    \label{eq:svm-bias}
+\end{equation}
+Untuk kernel linear, vektor bobot $w = \sum_{k \in SV}\alpha_k y_k x_k$ juga dihitung langsung agar inferensi cukup menjalankan $Xw + b$. Skor keputusan $f(x) = \sum_{k \in SV}\alpha_k y_k K(x_k, x) + b$ dipetakan menjadi label $1$ jika $f(x) \ge 0$ pada \texttt{predict}, serta dikonversi menjadi estimasi peluang 1D melalui fungsi sigmoid $\sigma(f(x))$ pada \texttt{predict\_proba}.
+
+\begin{lstlisting}[caption={Pembaruan pasangan $(\alpha_i, \alpha_j)$ dan \textit{error cache} pada \texttt{SVM.fit}},label={lst:svm-smo}]
+eta = 2.0 * K[i, j] - K[i, i] - K[j, j]
+if eta >= 0.0:
+    continue
+alpha_j_new = np.clip(alpha_j - (y_j * (E_i - E_j)) / eta, L, H)
+if abs(alpha_j_new - alpha_j_old) < 1e-5:
+    continue
+alpha_i_new = alpha_i + y_i * y_j * (alpha_j_old - alpha_j_new)
+# ... hitung b_new dari b1 dan b2 ...
+errors += (
+    y_i * (alpha_i_new - alpha_i_old) * K[:, i]
+    + y_j * (alpha_j_new - alpha_j_old) * K[:, j]
+    + (b_new - b)
+)
+alphas[i], alphas[j], b = alpha_i_new, alpha_j_new, b_new
+\end{lstlisting}
+
+\paragraph{Strategi untuk Data Besar.}
+Matriks kernel penuh untuk 21.847 baris data train berukuran $21.847 \times 21.847$, yang dengan tipe \texttt{float64} membutuhkan sekitar 3,8 GB RAM untuk satu matriks saja serta membuat iterasi SMO berbasis Python berjalan sangat lambat. Untuk mengatasi hal ini, \texttt{SVM} menerapkan \textit{stratified subsampling} pada \texttt{\_stratified\_subsample()} dengan nilai bawaan \texttt{max\_samples=5000} (sekitar 200 MB RAM) agar proporsi kelas 67,2\% : 32,8\% tetap terjaga dan hasil tetap \textit{reproducible} melalui \texttt{random\_state}. Pada tahap inferensi, \texttt{decision\_function()} menghitung perkalian matriks kernel terhadap \textit{support vector} per \textit{batch} (\texttt{batch\_size=1024}) sehingga seluruh data validation maupun test dapat diprediksi tanpa lonjakan memori.
 
 \subsubsection{Naive Bayes}
 % Penanggung jawab: E
-\TODO{Prior, likelihood, Laplace smoothing, log-probability, diskretisasi fitur numerik.}
+Naive Bayes mengasumsikan setiap fitur saling independen jika kelasnya diketahui. Semua fitur diperlakukan sebagai nilai kategorikal. Dua fitur kontinu, \texttt{days\_before\_arrival} dan \texttt{nightly\_rate\_idr}, diubah menjadi 20 bin kuantil. Batas bin dihitung dari data train dengan batas yang sama digabung untuk nilai kuantil yang berulang. Nilai yang tidak masuk ke dalam batas (di luar rentang data train) masuk ke bin pertama atau terakhir.
+
+Peluang prior kelas dihitung dengan Laplace smoothing berparameter $\alpha=1$:
+\begin{equation}
+    P(y=c)=\frac{N_c+\alpha}{N+2\alpha},\qquad c\in\{0,1\},
+    \label{eq:nb-prior}
+\end{equation}
+dengan $N_c$ jumlah baris train pada kelas $c$ dan $N$ jumlah seluruh baris train. Untuk nilai kategori $v$ pada fitur ke-$j$, likelihood-nya adalah
+\begin{equation}
+    P(x_j=v\mid y=c)=\frac{N_{jvc}+\alpha}{N_{jc}+\alpha K_j},
+    \label{eq:nb-likelihood}
+\end{equation}
+dengan $N_{jvc}$ jumlah baris kelas $c$ yang memiliki nilai $v$, $N_{jc}$ jumlah nilai fitur ke-$j$ yang terisi pada kelas $c$, dan $K_j$ jumlah kategori fitur tersebut yang ditemukan di data train. Penambahan $\alpha$ mencegah peluang menjadi nol ketika suatu kategori jarang muncul.
+
+Untuk menghindari hasil kali peluang yang sangat kecil, prediksi dihitung dalam log-space. Skor kelas merupakan log prior ditambah log likelihood setiap fitur yang teramati:
+\begin{equation}
+    \log P(y=c, x)=\log P(y=c)+\sum_{j\in O(x)}\log P(x_j\mid y=c),
+    \label{eq:nb-log-score}
+\end{equation}
+dengan $O(x)$ himpunan fitur yang nilai dan kategorinya dikenali saat training. Nilai kosong dan kategori yang tidak terdefinisi sebelumnya dilewati. Kelas dengan skor terbesar dipilih sebagai prediksi (\textit{maximum a posteriori}/MAP). Peluang kelas batal diperoleh dengan normalisasi kedua skor menggunakan \texttt{np.logaddexp} agar perhitungannya tetap stabil secara numerik.
+
+\begin{lstlisting}[caption={Penghitungan log-likelihood gabungan pada \texttt{NaiveBayes.joint\_log\_likelihood}},label={lst:nb-log-likelihood}]
+jll = np.tile(self.class_log_prior_, (len(A), 1))
+for j, (cats, log_prob) in enumerate(zip(self.categories_, self.feature_log_prob_)):
+    lookup = {v: k for k, v in enumerate(cats)}
+    codes = np.array([lookup.get(v, -1) for v in A[:, j]], dtype=int)
+    seen = codes >= 0
+    jll[seen] += log_prob[:, codes[seen]].T
+return jll
+\end{lstlisting}
+
+Pada eksperimen, jumlah bin dibandingkan untuk beberapa kelompok fitur numerik. Konfigurasi terbaik memakai 20 bin hanya untuk \texttt{days\_before\_arrival} dan \texttt{nightly\_rate\_idr}, fitur numerik lainnya tetap menjadi kategori diskret. Batas bin dan peluang kategori dipelajari dari data train, lalu digunakan kembali pada data validation dan test.
 
 \subsubsection{Penyimpanan dan Pemuatan Model}
 Method \texttt{save(path)} menyimpan seluruh objek model, termasuk hyperparameter dan atribut hasil training, ke sebuah berkas dengan \texttt{pickle}. Method kelas \texttt{load(path)} membaca berkas tersebut dan mengembalikan objek yang siap dipakai untuk prediksi tanpa training ulang. Notebook menyimpan setiap model ke \path{output/models/}, memuatnya kembali, lalu memeriksa bahwa prediksi model hasil muat sama dengan model aslinya. Untuk KNN, berkas berisi seluruh data train (sekitar 5,8 MB) karena KNN menyimpan data tersebut sebagai modelnya.
@@ -434,13 +618,49 @@ Pengali dipilih pada data validation yang sama, sehingga hasilnya diuji ulang de
 Model akhir KNN memakai $k=21$, voting \texttt{distance}, jarak Manhattan, serta pengali 3 dan 2 untuk kedua fitur tersebut. Model ini mencapai Macro F1 0,843 dan accuracy 0,865. Untuk kelas batal, precision 0,823, recall 0,747, dan F1 0,783. Dari 1.789 pemesanan yang batal di validation, 452 tidak terdeteksi, sedangkan 287 pemesanan yang tidak batal diprediksi batal.
 
 \paragraph{Decision Tree Learning (C4.5).}
-Penyetelan hyperparameter untuk C4.5 mencakup kedalaman maksimum (\texttt{max\_depth} $\in \{12, 14, 15, 16, 17, 18, 20\}$), batas minimum sampel untuk membelah node (\texttt{min\_samples\_split} $\in \{20, 25, 30\}$), batas minimum sampel daun (\texttt{min\_samples\_leaf} $\in \{6, 8, 10, 12\}$), penalti pruning (\texttt{ccp\_alpha} $\in [0, 0{,}0015]$), serta ambang batas probabilitas (\texttt{threshold} $\in [0{,}30, 0{,}50]$).
+Tujuh konfigurasi C4.5 dicoba, dengan \texttt{max\_depth} antara 12 dan 18, \texttt{min\_samples\_split} antara 20 dan 30, \texttt{min\_samples\_leaf} antara 8 dan 12, serta \texttt{ccp\_alpha} antara 0,0004 dan 0,0008. Untuk setiap konfigurasi, threshold \texttt{predict\_proba} dicari pada rentang 0,28 sampai 0,42, karena kelas batal hanya 32,8\% dari data. Hasilnya berada dalam rentang sempit, yaitu Macro F1 0,808 sampai 0,816. Konfigurasi terbaik adalah \texttt{max\_depth} $=15$, \texttt{min\_samples\_split} $=20$, \texttt{min\_samples\_leaf} $=8$, dan \texttt{ccp\_alpha} $=0{,}0004$ dengan threshold 0,38. Pohon akhir memiliki 153 daun dan mencapai Macro F1 0,816, accuracy 0,838, precision kelas batal 0,748, dan recall 0,761. Dengan threshold 0,5, Macro F1 model yang sama 0,808. Threshold dipilih pada data validation yang sama, sehingga angka 0,816 sedikit optimistis.
 
-Kedalaman pohon merupakan parameter paling krusial. Pada \texttt{max\_depth} $\leq 15$, pohon belum cukup mendalam untuk menangkap interaksi multi-fitur pada data perhotelan sehingga banyak pemesanan batal terlewatkan (*false negative* meningkat). Sebaliknya, pada \texttt{max\_depth} $\geq 17$, selisih Macro F1 antara data latih dan validasi melebar dari 0,018 menjadi di atas 0,035, menandakan *overfitting* pada sampel-sampel kebisingan lokal. Kedalaman optimal ditemukan pada \texttt{max\_depth} $= 16$, dikombinasikan dengan \texttt{min\_samples\_split} $= 25$ dan \texttt{min\_samples\_leaf} $= 8$.
+\paragraph{SVM.}
+Tuning dilakukan menggunakan \textit{stratified subsample} sebanyak 3.000 baris data train (\texttt{max\_samples=3000}, \texttt{max\_passes=5}, \texttt{random\_state=42}) agar eksperimen berjalan cepat dengan memori ringan, lalu dievaluasi pada seluruh 5.462 baris validation. Grid yang diuji mencakup ketiga kernel wajib: Linear dengan $C \in \{0{,}1,\; 1{,}0,\; 10{,}0\}$, Polynomial dengan $\texttt{degree} \in \{2, 3\}$ dan $C \in \{1{,}0,\; 10{,}0\}$ ($\texttt{gamma='scale'}$, $\texttt{coef0=1,0}$), serta Gaussian (RBF) dengan $C \in \{1{,}0,\; 10{,}0\}$ dan $\texttt{gamma} \in \{\texttt{'scale'},\; 0{,}1\}$.
 
-Penyesuaian ambang batas klasifikasi dari 0,50 menjadi 0,34 meningkatkan Macro F1 secara signifikan dari 0,782 menjadi 0,813 (F1 kelas batal naik dari 0,698 menjadi 0,754). Pergeseran ini mengompensasi proporsi kelas batal yang minoritas (32,8\%), sehingga model lebih responsif terhadap indikator pembatalan. Konfigurasi akhir DTL memakai \texttt{max\_depth} $= 16$, \texttt{min\_samples\_split} $= 25$, \texttt{min\_samples\_leaf} $= 8$, \texttt{ccp\_alpha} $= 0{,}0004$, dan \texttt{threshold} $= 0{,}34$.
+Pada pengaturan dasar ($C=1{,}0$, $\texttt{gamma='scale'}$), kernel non-linear memberikan performa Macro F1 yang lebih tinggi dibandingkan kernel linear, yaitu Polynomial (0,768) dan Gaussian/RBF (0,763) dibandingkan Linear (0,741). Hal ini menunjukkan bahwa pola pemisahan antara pemesanan yang dibatalkan dan tidak dibatalkan bersifat non-linear. Konfigurasi terbaik dari keseluruhan grid tuning adalah kernel Gaussian (RBF) dengan $C=10$ dan $\texttt{gamma='scale'}$, yang mencapai Macro F1 0,777, accuracy 0,814, precision kelas batal 0,764, dan recall 0,624 dengan 1.381 support vector. Menaikkan $C$ dari 1 ke 10 terutama menaikkan recall kelas batal (0,569 menjadi 0,624).
 
-\TODO{Grid dan hasil tuning Logistic Regression, SVM, dan Naive Bayes (C, D, E).}
+
+\paragraph{Logistic Regression.} Tuning dilakukan dalam dua tahap dengan maksimal 30 epoch dan \texttt{tol} $10^{-5}$. Tahap pertama mencari learning rate $\eta\in\{0{,}005;\,0{,}01;\,0{,}05;\,0{,}1\}$ dan \texttt{batch\_size} $\in\{1,32,256\}$ tanpa regularisasi. Kombinasi terbaik adalah $\eta=0{,}005$ dengan \texttt{batch\_size=1} (Macro F1 0,747). Dengan \texttt{batch\_size=1}, learning rate yang lebih besar membuat update terlalu berisik, sehingga Macro F1 turun menjadi 0,726 pada $\eta=0{,}05$ dan 0,693 pada $\eta=0{,}1$. \textit{Mini-batch} 32 dengan $\eta=0{,}1$ hanya 0,002 lebih rendah, tetapi sekitar 20 kali lebih cepat karena jumlah update per epoch jauh lebih sedikit.
+
+Tahap kedua mencoba ketiga regularisasi dengan $\lambda\in\{10^{-4},10^{-3},10^{-2},10^{-1}\}$ dan \texttt{l1\_ratio} 0,5 untuk Elastic Net, memakai $\eta$ dan \texttt{batch\_size} terbaik dari tahap pertama. Hasilnya ditunjukkan pada Tabel~\ref{tab:lr-reg} dan Gambar~\ref{fig:lr-reg}.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l rr rr rr@{}}
+        \toprule
+        & \multicolumn{2}{c}{L1} & \multicolumn{2}{c}{L2} & \multicolumn{2}{c}{Elastic Net} \\
+        \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+        $\lambda$ & Macro F1 & Bobot nol & Macro F1 & Bobot nol & Macro F1 & Bobot nol \\
+        \midrule
+        $10^{-4}$ & 0,747 & 1 & 0,747 & 0 & 0,747 & 1 \\
+        $10^{-3}$ & 0,746 & 2 & 0,746 & 0 & 0,745 & 2 \\
+        $10^{-2}$ & 0,735 & 8 & 0,734 & 0 & 0,734 & 6 \\
+        $10^{-1}$ & 0,568 & 18 & 0,692 & 0 & 0,647 & 13 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Macro F1 dan jumlah bobot bernilai nol (dari 31) untuk setiap regularisasi Logistic Regression. Tanpa regularisasi, Macro F1 bernilai 0,747.}
+    \label{tab:lr-reg}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{logreg_regularization.png}
+    \caption{Pengaruh $\lambda$ terhadap Macro F1 dan jumlah bobot bernilai nol pada Logistic Regression.}
+    \label{fig:lr-reg}
+\end{figure}
+
+Regularisasi tidak menaikkan Macro F1. Pada $\lambda=10^{-4}$, ketiga regularisasi memberi 0,747, sama dengan tanpa regularisasi. Model ini hampir tidak mengalami overfitting karena hanya memiliki 31 fitur untuk 21.847 data train. Makin besar $\lambda$, Macro F1 turun karena bobot makin kecil dan model makin jarang memprediksi batal. Pada L1 dengan $\lambda=10^{-1}$, recall kelas batal turun dari 0,58 menjadi 0,19.
+
+Efek setiap regularisasi terlihat jelas pada jumlah bobot yang bernilai nol. L1 membuat 1, 2, 8, dan 18 bobot menjadi nol seiring naiknya $\lambda$. L2 tidak membuat bobot menjadi nol dan hanya mengecilkannya, sedangkan Elastic Net berada di antara keduanya. Pada $\lambda=10^{-2}$, L1 membuat bobot \texttt{needs\_parking}, \texttt{is\_returning\_guest}, \texttt{booking\_channel\_Complimentary}, dan \texttt{booking\_channel\_Airline} menjadi nol, padahal tanpa regularisasi bobotnya cukup besar ($-1{,}6$ sampai $0{,}7$). Fitur-fitur ini jarang bernilai 1, sehingga bobotnya mudah membesar jika tidak dibatasi. Bobot fitur yang paling relevan, yaitu \texttt{days\_before\_arrival} (sekitar 1,0), \texttt{special\_requests} (sekitar $-0{,}9$), dan \texttt{nightly\_rate\_idr} (sekitar 0,5), hampir tidak berubah. Arah bobot ini sesuai dengan EDA: peluang batal naik jika jarak pemesanan ke kedatangan makin jauh dan harganya makin mahal, dan turun jika permintaan khusus makin banyak.
+
+Model akhir Logistic Regression memakai Elastic Net dengan $\lambda=10^{-4}$, \texttt{l1\_ratio} 0,5, $\eta=0{,}005$, dan \texttt{batch\_size=1}. Model ini mencapai Macro F1 0,747 dan accuracy 0,790. Untuk kelas batal, precision 0,722, recall 0,580, dan F1 0,644. Dari 1.789 pemesanan yang batal di validation, 751 tidak terdeteksi, sedangkan 399 pemesanan yang tidak batal diprediksi batal. Menurunkan threshold menjadi 0,40 menaikkan Macro F1 menjadi 0,755 karena recall kelas batal naik, tetapi threshold ini dipilih pada data validation yang sama sehingga hasilnya sedikit optimistis.
 
 \subsubsection{Perbandingan dengan scikit-learn}
 \begin{table}[htbp]
@@ -452,14 +672,14 @@ Penyesuaian ambang batas klasifikasi dari 0,50 menjadi 0,34 meningkatkan Macro F
         \midrule
         KNN & From scratch & 0,865 & 0,783 & 0,843 & 14,5 \\
             & scikit-learn & 0,865 & 0,783 & 0,843 & 0,4 \\
-        DTL & From scratch & 0,832 & 0,754 & 0,813 & 25,0 \\
-            & scikit-learn & 0,850 & 0,775 & 0,831 & 0,1 \\
-        Logistic Regression & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-        SVM & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-        Naive Bayes & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+        DTL & From scratch & 0,838 & 0,754 & 0,816 & 7,6 \\
+            & scikit-learn & 0,851 & 0,775 & 0,831 & 0,1 \\
+        Logistic Regression & From scratch & 0,790 & 0,644 & 0,747 & 10,9 \\
+            & scikit-learn & 0,786 & 0,636 & 0,742 & 5,1 \\
+        SVM & From scratch & 0,814 & 0,687 & 0,777 & 13,7 \\
+            & scikit-learn & 0,814 & 0,687 & 0,777 & 0,6 \\
+        Naive Bayes & From scratch & 0,779 & 0,639 & 0,740 & 0,114 \\
+            & scikit-learn & 0,779 & 0,639 & 0,740 & 0,012 \\
         \bottomrule
     \end{tabular}
     \caption{Perbandingan implementasi \textit{from scratch} dan scikit-learn pada data validation.}
@@ -470,11 +690,36 @@ Waktu pada Tabel~\ref{tab:perbandingan-sklearn} mencakup \texttt{fit} dan \textt
 \paragraph{KNN.} KNN \textit{from scratch} dibandingkan dengan \texttt{KNeighborsClassifier} pada parameter yang sama ($k=21$, \texttt{distance}, Manhattan). scikit-learn tidak memiliki parameter bobot fitur, sehingga \texttt{KNeighborsClassifier} diberi data yang sudah dikalikan dengan pengali yang sama. Prediksi keduanya identik pada seluruh 5.462 baris validation, sehingga semua metriknya sama. Kesamaan ini juga diperiksa pada kombinasi lain, yaitu Euclidean, Manhattan, dan Minkowski ($p=3$) dengan kedua cara voting. Nilai \texttt{predict\_proba} dapat berbeda pada sebagian kecil baris ketika beberapa tetangga memiliki jarak yang persis sama di batas ke-$k$, karena tetangga yang terpilih dapat berbeda. Perbedaan ini tidak mengubah label prediksi. Implementasi \textit{from scratch} sekitar 30 kali lebih lambat karena menghitung jarak ke seluruh data train secara \textit{brute force} dengan NumPy, sedangkan scikit-learn memakai rutin yang sudah dioptimasi.
 
 \paragraph{Decision Tree Learning (C4.5).}
-Model C4.5 \textit{from scratch} dibandingkan dengan \texttt{DecisionTreeClassifier} dari scikit-learn pada konfigurasi setara, yaitu \texttt{criterion='entropy'}, kedalaman 16, \texttt{min\_samples\_split=25}, \texttt{min\_samples\_leaf=8}, \texttt{ccp\_alpha=0{,}0004}, dan ambang batas 0{,}34. Hasil evaluasi pada 5.462 baris validasi menunjukkan bahwa kedua implementasi menghasilkan prediksi yang sangat konsisten, dengan tingkat kesesuaian prediksi sebesar \textbf{91,16\%}. 
+C4.5 \textit{from scratch} dibandingkan dengan \texttt{DecisionTreeClassifier} (\texttt{criterion='entropy'}) dengan \texttt{max\_depth}, \texttt{min\_samples\_split}, \texttt{min\_samples\_leaf}, dan \texttt{ccp\_alpha} yang sama serta threshold 0,38. scikit-learn mencapai Macro F1 0,831 dan C4.5 \textit{from scratch} 0,816, dengan prediksi identik pada 92,3\% baris validation. Pada threshold 0,5, Macro F1 keduanya 0,822 dan 0,808.
 
-Selisih performa antara kedua model tergolong kecil: scikit-learn mencapai Macro F1 0,831 sedangkan C4.5 \textit{from scratch} mencapai 0,813. Perbedaan kecil ini bersumber dari perbedaan mendasar strategi partisi fitur kategorikal dan data masukan. Scikit-learn berbasis algoritma CART yang hanya mendukung partisi biner, sehingga memerlukan matriks numerik 31 kolom hasil \textit{one-hot encoding} dan imputasi dari pipeline preprocessing. Sebaliknya, C4.5 \textit{from scratch} dilatih langsung pada data mentah dengan kategori multi-cabang asli dan menangani nilai kosong secara probabilistik dengan pembobotan fraksional tanpa rekayasa imputasi. Dari segi efisiensi waktu, scikit-learn jauh lebih cepat (0,1 detik berbanding 25,0 detik) karena seluruh komputasi pohon scikit-learn diimplementasikan dalam bahasa C (Cython) yang telah dioptimasi, sedangkan implementasi C4.5 \textit{from scratch} dieksekusi secara murni dalam Python dengan objek node rekursif.
+Perbedaan ini berasal dari cara membangun pohon dan data masukannya. scikit-learn memakai CART dengan split biner, sehingga membutuhkan matriks 31 kolom hasil imputasi dan \textit{one-hot encoding}. C4.5 \textit{from scratch} dilatih langsung pada data mentah, memakai gain ratio dengan split multiway untuk atribut kategorikal, dan membagi baris dengan nilai kosong ke semua cabang secara proporsional. Nilai \texttt{ccp\_alpha} kedua implementasi juga tidak setara: pada implementasi ini $\alpha$ dihitung dalam satuan jumlah sampel yang salah klasifikasi, sedangkan scikit-learn memakai impurity, sehingga jumlah daunnya berbeda (153 dan 178). scikit-learn jauh lebih cepat (sekitar 0,1 detik dibanding 7,6 detik) karena pembentukan pohonnya dikompilasi, sedangkan pencarian split \textit{from scratch} berjalan dalam loop Python.
 
-\TODO{Analisis Logistic Regression, SVM, dan Naive Bayes (C, D, E).}
+\paragraph{Naive Bayes.} \texttt{CategoricalNB} tidak menerima nilai kosong, sehingga kesetaraan implementasi diuji setelah nilai kosong dan kategori yang tidak dikenal diisi dengan modus pada kedua masukan. Pada masukan yang sama, peluang yang dihitung kedua implementasi berbeda paling banyak $6{,}33\times10^{-15}$ dan prediksinya identik pada seluruh baris validation. Macro F1 keduanya adalah 0,740. Implementasi utama \textit{from scratch}, yang melewati nilai kosong alih-alih mengimputasinya, mencapai Macro F1 0,744. Selisih ini menunjukkan dampak strategi penanganan missing values pada split tersebut, bukan perbedaan rumus Naive Bayes. Pada pengujian imputasi, waktu implementasi Naive Bayes \textit{from scratch} juga lebih lambat.
+
+\paragraph{SVM.}
+Untuk memvalidasi kesesuaian algoritma SMO \textit{from scratch}, ketiga kernel dibandingkan langsung dengan \texttt{sklearn.svm.SVC} pada subsample \textit{stratified} 3.000 baris dan hyperparameter yang identik ($C=1{,}0$, $\texttt{gamma='scale'}$, serta $\texttt{degree=3}$, $\texttt{coef0=1,0}$ untuk Polynomial). Hasil perbandingan pada data validation tercantum pada Tabel~\ref{tab:svm-sklearn}.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l r r r@{}}
+        \toprule
+        Kernel & Macro F1 (\textit{scratch}) & Macro F1 (scikit-learn) & Prediksi identik \\
+        \midrule
+        Linear & 0,741 & 0,742 & 99,5\% \\
+        Polynomial & 0,768 & 0,769 & 99,8\% \\
+        Gaussian (RBF) & 0,763 & 0,763 & 100,0\% \\
+        \bottomrule
+    \end{tabular}
+    \caption{Validasi SVM \textit{from scratch} terhadap \texttt{SVC} pada subsample 3.000 baris yang sama.}
+    \label{tab:svm-sklearn}
+\end{table}
+
+Prediksi SVM \textit{from scratch} mencapai kesamaan 99,5\% hingga 100,0\% dengan \texttt{SVC}, dengan selisih Macro F1 paling besar 0,001. Perbedaan sangat kecil pada kernel Linear dan Polynomial wajar terjadi karena Simplified SMO memilih indeks pasangan kedua secara acak, sedangkan \texttt{SVC} memakai heuristik pemilihan \textit{working set} pada pustaka \texttt{libsvm}. Dari sisi komputasi, \texttt{SVC} jauh lebih cepat karena diimplementasikan dalam bahasa C/C++ dan dapat melatih seluruh 21.847 baris train secara langsung, sedangkan implementasi \textit{from scratch} memakai iterasi Python/NumPy yang mengandalkan \textit{stratified subsampling}.
+
+\paragraph{Logistic Regression.} Logistic Regression \textit{from scratch} dibandingkan dengan \texttt{LogisticRegression} dari scikit-learn untuk keempat pilihan regularisasi, masing-masing dengan $\lambda$ terbaik ($10^{-4}$). Kedua implementasi diberi fungsi objektif yang sama. Parameter \texttt{C} pada scikit-learn adalah kebalikan kekuatan regularisasi dan dikalikan dengan jumlah loss, bukan rata-ratanya, sehingga Persamaan~\ref{eq:lr-penalti} setara dengan $C=1/(\lambda n)$. Nilai \texttt{l1\_ratio} dibuat sama, dan solver \texttt{saga} dipakai karena mendukung L1 dan Elastic Net. Model tanpa regularisasi memakai $C=\infty$.
+
+Prediksi kedua implementasi identik pada 97,6\% sampai 97,7\% baris validation, dan Macro F1 \textit{from scratch} 0,004 sampai 0,005 lebih tinggi untuk keempat pilihan. Korelasi bobot keduanya 0,94 sampai 0,97 untuk model dengan regularisasi. Perbedaan ini berasal dari cara optimasi. Implementasi \textit{from scratch} berhenti setelah 30 epoch dengan learning rate tetap, sedangkan \texttt{saga} berjalan sampai konvergen. Tanpa regularisasi, korelasi bobot hanya 0,85. Hal ini terjadi karena one-hot encoding menyimpan semua kategori dan model juga memiliki bias, sehingga ada banyak kombinasi bobot yang memberi loss yang sama. Regularisasi membuat solusinya tunggal, sehingga bobot kedua implementasi lebih mirip. Implementasi \textit{from scratch} sekitar 2 sampai 3 kali lebih lambat karena update per data berjalan dalam loop Python, sedangkan scikit-learn memakai implementasi yang sudah dikompilasi.
 
 \subsubsection{Perbandingan Antaralgoritma}
 \TODO{Model terbaik berdasarkan Macro F1, confusion matrix, kelebihan dan kekurangan tiap model pada dataset ini.}
@@ -561,7 +806,7 @@ dengan $\alpha \geq 0$ adalah parameter regularisasi kompleksitas. Jika $\alpha 
 Subtree $T_t$ dipangkas jika $\alpha \geq \alpha_{\text{eff}}(t)$.
 
 \paragraph{Eksperimen Empiris dan Hasil.}
-Eksperimen pemangkasan dijalankan dengan memvariasikan $\alpha \in \{0{,}0, 0{,}0004, 0{,}5, 1{,}0, 2{,}0, 5{,}0\}$ pada pohon C4.5 berkedalaman 16. Pengaruh pemangkasan terhadap ukuran pohon, performa data latih, dan generalisasi data validasi dirangkum pada Tabel~\ref{tab:dtl-ccp} dan Gambar~\ref{fig:dtl-ccp}.
+Eksperimen pemangkasan dijalankan dengan memvariasikan $\alpha \in \{0{,}0, 0{,}0004, 0{,}5, 1{,}0, 2{,}0, 5{,}0\}$ pada konfigurasi akhir C4.5 (\texttt{max\_depth} $=15$, threshold 0,38). Pengaruh pemangkasan terhadap ukuran pohon, performa data latih, dan generalisasi data validasi dirangkum pada Tabel~\ref{tab:dtl-ccp} dan Gambar~\ref{fig:dtl-ccp}.
 
 \begin{table}[htbp]
     \centering
@@ -570,12 +815,12 @@ Eksperimen pemangkasan dijalankan dengan memvariasikan $\alpha \in \{0{,}0, 0{,}
         \toprule
         $\alpha$ & Daun & Train F1 & Val F1 & Selisih & Keterangan \\
         \midrule
-        0,0000 & 508 & 0,8293 & 0,8047 & 0,0246 & Tanpa pruning (overfitting) \\
-        0,0004 & 169 & 0,8318 & 0,8133 & 0,0185 & Cabang redundan terpangkas (-66,7\%) \\
-        0,5000 & 161 & 0,8317 & 0,8131 & 0,0186 & Pruning moderat \\
-        1,0000 & 147 & 0,8309 & 0,8140 & 0,0169 & Puncak generalisasi validation \\
-        2,0000 & 105 & 0,8279 & 0,8136 & 0,0144 & Model ringkas \\
-        5,0000 & 63 & 0,8185 & 0,8085 & 0,0100 & Mulai underfitting \\
+        0,0000 & 473 & 0,8303 & 0,8110 & 0,0193 & Tanpa pruning \\
+        0,0004 & 153 & 0,8299 & 0,8165 & 0,0134 & Konfigurasi akhir \\
+        0,5000 & 143 & 0,8298 & 0,8159 & 0,0138 & \\
+        1,0000 & 133 & 0,8292 & 0,8165 & 0,0127 & \\
+        2,0000 & 105 & 0,8258 & 0,8136 & 0,0123 & \\
+        5,0000 & 63 & 0,8169 & 0,8063 & 0,0106 & Mulai underfitting \\
         \bottomrule
     \end{tabular}
     \caption{Pengaruh Cost-Complexity Pruning terhadap kompleksitas dan performa C4.5.}
@@ -589,26 +834,59 @@ Eksperimen pemangkasan dijalankan dengan memvariasikan $\alpha \in \{0{,}0, 0{,}
     \label{fig:dtl-ccp}
 \end{figure}
 
-\paragraph{Analisis Bias-Variance Tradeoff.}
-Hasil eksperimen menunjukkan dinamika \textit{bias-variance tradeoff} yang sangat jelas:
-\begin{enumerate}
-    \item \textbf{Penyusutan Ukuran Drastis:} Penerapan $\alpha = 0{,}0004$ memangkas ukuran pohon dari 508 daun menjadi 169 daun (berkurang sebesar 66,7\%). Pemangkasan ini mengeliminasi cabang-cabang dengan $\alpha_{\text{eff}} = 0$ yang memecah data latih tanpa memberikan penurunan galat riil.
-    \item \textbf{Peningkatan Generalisasi:} Seiring berkurangnya variansi pohon, Macro F1 pada data validasi meningkat dari 0,8047 (pada $\alpha=0$) menjadi 0,8133--0,8140 (pada $\alpha \in [0{,}0004, 1{,}0]$), sementara selisih galat latih-validasi menyusut dari 0,0246 menjadi 0,0169.
-    \item \textbf{Ambang Batas Underfitting:} Ketika $\alpha$ dinaikkan terlalu tinggi ($\alpha = 5{,}0$), pohon menjadi terlalu sederhana (hanya tersisa 63 daun) sehingga bias model meningkat dan Macro F1 turun menjadi 0,8085.
-\end{enumerate}
-Eksperimen ini membuktikan bahwa algoritma Cost-Complexity Pruning berhasil mengoptimasi model DTL secara signifikan baik dari aspek efisiensi komputasi inferensi maupun performa generalisasi.
+\paragraph{Analisis.}
+Tanpa pruning ($\alpha=0$), pohon memiliki 473 daun dengan Macro F1 validation 0,811 dan selisih train dengan validation 0,019. Nilai $\alpha=0{,}0004$ memangkas pohon menjadi 153 daun (68\% lebih sedikit). Nilai $\alpha$ sekecil ini hanya menghapus cabang yang tidak menurunkan kesalahan sama sekali, tetapi Macro F1 validation naik menjadi 0,8165 dan selisihnya turun menjadi 0,013. Nilai $\alpha=0{,}5$ dan $1$ memberi 143 dan 133 daun dengan Macro F1 yang hampir sama. Pada $\alpha=2$ (105 daun) Macro F1 mulai turun, dan pada $\alpha=5$ (63 daun) turun menjadi 0,806 karena pohon terlalu sederhana. Jadi, pruning dengan $\alpha$ kecil membuat pohon jauh lebih ringkas sekaligus sedikit menaikkan Macro F1 validation.
 
 \subsubsection{Kontur Log-Loss Logistic Regression}
 % Penanggung jawab: C
-\TODO{Video atau cuplikan kontur beserta lintasan parameter.}
+Agar fungsi log-loss dapat digambar sebagai garis kontur, Logistic Regression dilatih pada satu fitur saja, yaitu \texttt{days\_before\_arrival} yang sudah distandardisasi, ditambah bias. Dengan begitu, parameternya hanya $(\theta_0,\theta_1)$, dengan $\theta_0$ sebagai bias dan $\theta_1$ sebagai bobot fitur. Model dilatih dengan \textit{full batch}, $\eta=0{,}5$, dan 60 epoch, sehingga setiap epoch adalah satu langkah gradien dan lintasannya terlihat mulus. Parameter \texttt{record\_history=True} menyimpan $(\theta_0,\theta_1)$ dan log-loss di setiap epoch.
+
+Fungsi \texttt{make\_contour\_video} pada \path{src/logreg_contour.py} menghitung log-loss pada grid $(\theta_0,\theta_1)$ di sekitar lintasan, menggambar konturnya, lalu menganimasikan lintasan parameter bersama kurva log-loss per epoch dengan \texttt{matplotlib.animation}. Setiap epoch menjadi satu frame. Video disimpan ke \path{output/figures/} dalam format \texttt{.mp4} jika ffmpeg tersedia, atau \texttt{.gif} jika tidak. Gambar~\ref{fig:kontur} adalah frame terakhir video tersebut.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{logreg_contour.png}
+    \caption{Frame terakhir video kontur log-loss. Kiri: kontur log-loss dan lintasan $(\theta_0,\theta_1)$. Kanan: log-loss per epoch.}
+    \label{fig:kontur}
+\end{figure}
+
+Kontur log-loss berbentuk elips dengan satu titik minimum karena log-loss Logistic Regression merupakan fungsi konveks. Parameter bergerak dari $(0,0)$ dengan log-loss 0,693, yaitu $\ln 2$ karena semua data diberi peluang 0,5, menuju $\theta_0=-0{,}79$ dan $\theta_1=0{,}98$ dengan log-loss 0,540. Langkah di awal besar, lalu makin kecil saat mendekati minimum karena gradiennya mengecil, dan log-loss sudah hampir tidak berubah setelah sekitar 30 epoch. Nilai $\theta_1$ yang positif berarti peluang batal naik jika \texttt{days\_before\_arrival} makin besar, sedangkan $\theta_0$ yang negatif sesuai dengan proporsi pemesanan batal yang hanya 32,8\%.
 
 \subsubsection{Visualisasi SVM}
 % Penanggung jawab: D
-\TODO{Bidang pemisah, margin, dan support vector per kernel.}
+Modul \path{src/svm_visualization.py} menyediakan fungsi \texttt{plot\_svm\_kernels\_2d()} untuk menampilkan area keputusan, bidang pemisah ($f(x)=0$), garis margin ($f(x)=\pm 1$), serta titik \textit{support vector} untuk ketiga kernel (Linear, Polynomial, dan Gaussian) secara berdampingan pada bidang dua dimensi.
+
+Pada percobaan awal dengan reduksi dimensi PCA 2D terhadap 31 fitur, dua komponen utama hanya menangkap sekitar 27\% variansi total sehingga titik kelas batal dan tidak batal saling bertumpuk. Dengan rasio kelas 67,2\% : 32,8\% dan $C=1$, kernel Linear dan Polynomial cenderung memprediksi seluruh area grafik sebagai kelas mayoritas (kelas 0) sehingga garis pemisah tidak muncul di dalam area plot, sementara kernel Gaussian tetap mampu membentuk batas non-linear.
+
+Oleh karena itu, visualisasi akhir menggunakan dua fitur asli yang paling berkorelasi dengan pembatalan melalui parameter \texttt{feature\_indices}, yaitu \texttt{days\_before\_arrival} (korelasi 0,44) dan \texttt{special\_requests} (korelasi $-0{,}26$), dengan nilai regularisasi $C=5{,}0$ pada sampel \textit{stratified} 400 baris. Hasilnya ditunjukkan pada Gambar~\ref{fig:svm-viz}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{svm_decision_boundaries.png}
+    \caption{Bidang pemisah ($f(x)=0$), garis margin ($f(x)=\pm 1$), dan \textit{support vector} SVM pada fitur \texttt{days\_before\_arrival} dan \texttt{special\_requests} untuk kernel Linear, Polynomial, dan Gaussian.}
+    \label{fig:svm-viz}
+\end{figure}
+
+Gambar~\ref{fig:svm-viz} memperlihatkan perbedaan karakteristik geometris ketiga kernel secara jelas: kernel Linear membentuk batas pemisah berupa garis lurus, kernel Polynomial menghasilkan kurva melengkung mengikuti interaksi fitur berderajat tiga, dan kernel Gaussian (RBF) membentuk wilayah keputusan lokal yang paling fleksibel mengikuti kepadatan titik \textit{support vector}.
 
 \subsubsection{Visualisasi Naive Bayes}
 % Penanggung jawab: E
-\TODO{Graf struktur Naive Bayes, jika dikerjakan. Hapus subbagian ini jika tidak.}
+Struktur Bayesian network yang diasumsikan Naive Bayes digambar dengan matplotlib pada bagian Graf Naive Bayes di notebook dan disimpan ke \path{output/figures/naive_bayes_graph.png}. Hasilnya ditunjukkan pada Gambar~\ref{fig:nb-graph}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.75\textwidth]{naive_bayes_graph.png}
+    \caption{Struktur Naive Bayes. Node \texttt{is\_canceled} adalah parent dari setiap fitur. Node biru adalah fitur yang dibagi menjadi bin kuantil train, sedangkan node hijau adalah fitur yang nilainya langsung dipakai sebagai kategori.}
+    \label{fig:nb-graph}
+\end{figure}
+
+Node \texttt{is\_canceled} adalah satu-satunya parent dari 17 node fitur. Node kelas menyimpan peluang prior pada Persamaan~\eqref{eq:nb-prior}, dan setiap panah mewakili satu tabel peluang bersyarat $P(x_j\mid y)$ berukuran $2\times K_j$ yang dihitung dengan Persamaan~\eqref{eq:nb-likelihood}. Dua node berwarna biru, yaitu \texttt{days\_before\_arrival} dan \texttt{nightly\_rate\_idr}, diubah menjadi 20 bin kuantil. Lima belas fitur lainnya memakai nilai aslinya sebagai kategori.
+
+Graf ini tidak memiliki panah antarfitur (hanya ke parent) sesuai dengan asumsi naive, fitur saling independen jika kelasnya diketahui, sehingga likelihood gabungan cukup dihitung sebagai hasil kali 17 tabel satu dimensi:
+\begin{equation}
+    P(x\mid y=c)=\prod_{j=1}^{17}P(x_j\mid y=c).
+    \label{eq:nb-independen}
+\end{equation}
 
 % =====================================================================
 \clearpage
@@ -632,9 +910,9 @@ Eksperimen ini membuktikan bahwa algoritma Cost-Complexity Pruning berhasil meng
         \midrule
         Neswa Eka Anggara & 13524136 & EDA, pipeline preprocessing, KNN, \textit{cost-sensitive classification}. \\
         Reysha Syafitri Mulya Ramadhan & 13524137 & Modul evaluasi bersama, Decision Tree Learning (C4.5), visualisasi tree, optimasi model (CCP). \\
-        \TODO{Nama C} & \TODO{NIM} & Logistic Regression, feature selection, dimensionality reduction, kontur log-loss. \\
-        \TODO{Nama D} & \TODO{NIM} & Support Vector Machine, visualisasi SVM. \\
-        \TODO{Nama E} & \TODO{NIM} & Naive Bayes, integrasi notebook, submisi Kaggle, README, laporan. \\
+        Ramadhian Nabil Firdaus Gumay & 13524126 & Logistic Regression, feature selection, dimensionality reduction, kontur log-loss. \\
+        Jonathan Alveraldo Bangun & 13524120 & Support Vector Machine, visualisasi SVM. \\
+        Muhammad Jordan Ferimeison & 13524047 & Naive Bayes, integrasi notebook, submisi Kaggle, README, laporan. \\
         \bottomrule
     \end{tabularx}
     \caption{Pembagian tugas anggota kelompok}
@@ -657,6 +935,15 @@ J.~R. Quinlan, \emph{C4.5: Programs for Machine Learning}, San Mateo, CA: Morgan
 L.~Breiman, J.~H. Friedman, R.~A. Olshen, dan C.~J. Stone, \emph{Classification and Regression Trees}, Belmont, CA: Wadsworth \& Brooks/Cole, 1984.
 
 % \TODO: tambahkan salindia kuliah dan sumber internet yang dipakai di kode (dikumpulkan oleh E).
+
+\bibitem{elkan2014}
+C. Elkan, ``Maximum Likelihood, Logistic Regression, and Stochastic Gradient Training,'' University of California, San Diego, 2014. [Online]. Available: \url{https://cseweb.ucsd.edu/~elkan/250B/logreg.pdf}
+
+\bibitem{duchi2009}
+J. Duchi dan Y. Singer, ``Efficient Online and Batch Learning Using Forward Backward Splitting,'' \emph{Journal of Machine Learning Research}, vol. 10, pp. 2899--2934, 2009.
+
+\bibitem{zou2005}
+H. Zou dan T. Hastie, ``Regularization and Variable Selection via the Elastic Net,'' \emph{Journal of the Royal Statistical Society: Series B}, vol. 67, no. 2, pp. 301--320, 2005.
 \end{thebibliography}
 
 % =====================================================================
