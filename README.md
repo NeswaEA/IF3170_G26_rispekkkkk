@@ -6,13 +6,25 @@ Tugas Besar 2 IF3170 Inteligensi Artifisial: prediksi pembatalan pemesanan pengi
 
 ```
 IF3170_G26_rispekkkkk/
-├── data/              # dataset dari Kaggle (tidak di-commit)
-├── docs/              # laporan (laporan.tex, laporan.pdf) dan gambar untuk laporan
-├── output/            # hasil run: model tersimpan, grafik, dan file submisi
-└── src/
-    ├── main.ipynb     # notebook utama
-    ├── preprocessing.py
-    └── models/        # kelas model from scratch (knn.py, svm.py, logistic_regression.py, dtl.py, dan naive_bayes.py)
+├── data/                       # dataset dari Kaggle
+├── docs/
+│   ├── laporan.tex             # sumber laporan
+│   ├── laporan.pdf             # laporan
+│   └── figures/                # gambar untuk laporan
+├── output/
+│   ├── submission.csv          # submisi final (KNN)
+│   ├── submission_<model>.csv  # submisi setiap model
+│   ├── models/                 # model tersimpan (dibuat saat Run All)
+│   └── figures/                # grafik (dibuat saat Run All)
+├── src/
+│   ├── main.ipynb              # notebook utama
+│   ├── preprocessing.py        # pipeline preprocessing dan resampling
+│   ├── evaluation.py           # fungsi evaluasi bersama
+│   ├── config.py               # seed dan path data/output
+│   ├── svm_visualization.py    # visualisasi bidang pemisah SVM
+│   ├── logreg_contour.py       # video kontur log-loss Logistic Regression
+│   └── models/                 # kelas model from scratch: knn.py, dtl.py, logistic_regression.py, svm.py, naive_bayes.py
+└── requirements.txt
 ```
 
 ## Setup
@@ -59,12 +71,26 @@ Notebook `src/main.ipynb` membaca data dari `data/` di root repository, baik dij
 
 Jika memakai Google Colab, upload juga folder `src/` (termasuk `src/models/` dan `src/preprocessing.py`) ke direktori kerja Colab agar notebook dapat meng-import kelas model.
 
+## Hasil
+
+Macro F1 setiap model pada data validation (20% `train.csv`, stratified):
+
+| Model | Macro F1 |
+|---|---|
+| KNN (k = 21, Manhattan, voting `distance`, bobot fitur) | 0,843 |
+| Decision Tree C4.5 (threshold 0,38) | 0,816 |
+| SVM (kernel Gaussian, C = 10) | 0,777 |
+| Logistic Regression (Elastic Net) | 0,747 |
+| Naive Bayes | 0,744 |
+
+Submisi final ke Kaggle (`output/submission.csv`) memakai KNN. Penjelasan lengkap ada di `docs/laporan.pdf`.
+
 ## Pembagian tugas
 
 | Nama | NIM | Tugas |
 |---|---|---|
-| Neswa Eka Anggara | 13524136 | EDA, pipeline preprocessing, KNN, *cost-sensitive classification*, integrasi, laporan |
-| Reysha Syafitri Mulya Ramadhan | 13524137 | Modul evaluasi, Decision Tree Learning (C4.5), visualisasi tree, laporan |
-| Ramadhian Nabil Firdaus Gumay | 13524126 | Logistic Regression, feature selection, dimensionality reduction, kontur log-loss, laporan |
+| Muhammad Jordan Ferimeison | 13524047 | Naive Bayes, graf Naive Bayes, laporan |
 | Jonathan Alveraldo Bangun | 13524120 | Support Vector Machine, visualisasi SVM, laporan |
-| Muhammad Jordan Ferimeison | 13524047 | Naive Bayes, laporan |
+| Ramadhian Nabil Firdaus Gumay | 13524126 | Logistic Regression, feature selection, dimensionality reduction, kontur log-loss, laporan |
+| Neswa Eka Anggara | 13524136 | EDA, pipeline preprocessing, KNN, *cost-sensitive classification*, integrasi notebook, submisi Kaggle, laporan |
+| Reysha Syafitri Mulya Ramadhan | 13524137 | Modul evaluasi bersama, Decision Tree Learning (C4.5), visualisasi tree, optimasi model (CCP), laporan |

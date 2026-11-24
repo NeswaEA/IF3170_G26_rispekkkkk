@@ -27,7 +27,6 @@
 \setlength{\parskip}{0pt}
 \lstset{language=Python,basicstyle=\ttfamily\footnotesize,keywordstyle=\bfseries,breaklines=true,frame=single,showstringspaces=false,columns=fullflexible,aboveskip=3pt,belowskip=3pt}
 \captionsetup{font=small,labelfont=bf,labelsep=period,skip=6pt}
-% halaman yang hanya berisi tabel/gambar dimulai dari atas, tidak di tengah halaman
 \makeatletter
 \setlength{\@fptop}{0pt}
 \setlength{\@fpsep}{12pt}
@@ -38,11 +37,7 @@
 \widowpenalty=10000
 \AddToHook{cmd/subsection/before}{\FloatBarrier\Needspace{7\baselineskip}}
 \AddToHook{cmd/subsubsection/before}{\FloatBarrier\Needspace{5\baselineskip}}
-% Jalur cuplikan kode juga berlaku jika dikompilasi dari folder docs.
 \IfFileExists{src/models/knn.py}{}{\lstset{inputpath=../}}
-
-% Penanda bagian yang belum ditulis. Hapus semua \TODO sebelum laporan final.
-\newcommand{\TODO}[1]{\textcolor{red}{\textbf{[TODO:} #1\textbf{]}}}
 
 \pagestyle{fancy}
 \fancyhf{}
@@ -51,8 +46,6 @@
 \renewcommand{\headrulewidth}{0.4pt}
 \renewcommand{\footrulewidth}{0pt}
 
-% Kompilasi dari root repositori (jalankan dua kali agar daftar isi terbarui):
-% pdflatex -output-directory=docs docs/laporan.tex
 \begin{document}
 
 \hypersetup{pageanchor=false}
@@ -91,9 +84,7 @@
 {\small\linespread{0.92}\selectfont\tableofcontents}
 \clearpage
 
-% =====================================================================
 \section{Deskripsi Persoalan}
-% Penanggung jawab: A
 \subsection{Latar Belakang}
 Pembatalan pemesanan merugikan penginapan karena kamar yang sudah dipesan tidak dapat dijual kepada tamu lain. Sebaliknya, menjual kembali kamar yang diperkirakan akan dibatalkan berisiko membuat penginapan kelebihan tamu (\textit{overbooked}) jika tamu tersebut ternyata datang \cite{spesifikasi}. Karena itu, penginapan membutuhkan perkiraan pemesanan mana yang kemungkinan besar dibatalkan.
 
@@ -177,11 +168,9 @@ Pemeriksaan kualitas data menghasilkan temuan berikut.
     \item Menurut aturan IQR, \texttt{nightly\_rate\_idr} memiliki 1.144 outlier dengan nilai maksimum 9,2 juta, \texttt{days\_before\_arrival} 916 outlier, dan \texttt{prior\_completed\_bookings} 600 outlier.
 \end{itemize}
 
-% =====================================================================
 \clearpage
 \section{Pembahasan}
 \subsection{Cleaning dan Preprocessing}\label{sec:preprocessing}
-% Penanggung jawab: A, kecuali Feature Selection dan Dimensionality Reduction (C)
 Setiap langkah preprocessing ditentukan dari temuan pada Subbab~\ref{sec:eda}. Semua statistik yang dibutuhkan, seperti median, modus, batas clipping, mean, dan standar deviasi, dihitung dari data train saja, lalu diterapkan ke data validation dan test agar informasi dari keduanya tidak bocor ke proses training. Seluruh langkah disimpan di \path{src/preprocessing.py} agar dapat dipakai oleh semua model dan saat membuat submisi Kaggle.
 
 \subsubsection{Pembagian Data Train dan Validation}
@@ -234,7 +223,6 @@ Fitur numerik distandardisasi menjadi mean 0 dan standar deviasi 1 berdasarkan s
 Tiga fitur kategorikal di-\textit{one-hot encode} dengan kategori yang dipelajari dari train. Ordinal encoding tidak dipakai karena kategorinya tidak berurutan; misalnya, huruf pada \texttt{room\_category} dianonimkan. Setiap kolom memiliki paling banyak tujuh kategori, sehingga jumlah kolom hasil encoding tetap kecil. Kategori pada data test yang tidak ada di train akan diabaikan, tetapi pada dataset ini tidak ada kategori seperti itu.
 
 \subsubsection{Feature Selection}
-% Penanggung jawab: C
 Feature selection memakai pendekatan filter, yaitu setiap fitur dinilai dari hubungannya dengan target tanpa melibatkan model. Ukuran yang dipakai adalah \textit{mutual information} (MI) antara setiap kolom hasil encoding dan \texttt{is\_canceled}. MI dipilih karena dapat dipakai untuk fitur numerik maupun biner, dan juga dapat menangkap hubungan yang tidak linear. Kolom yang hanya berisi 0 dan 1 dihitung sebagai fitur diskret. MI dihitung dengan \texttt{mutual\_info\_classif} dari scikit-learn \cite{sklearn} pada data train saja, dan korelasi Pearson ditampilkan sebagai pembanding. Tabel~\ref{tab:mi} menunjukkan enam fitur dengan MI tertinggi.
 
 \begin{table}[htbp]
@@ -261,7 +249,6 @@ Urutan ini sesuai dengan temuan pada Subbab~\ref{sec:eda}, dengan \texttt{days\_
 Kriteria seleksinya adalah mengambil $k$ fitur dengan MI tertinggi menggunakan \texttt{SelectKBest}. Langkah ini ditambahkan sebagai opsi \texttt{select\_k} pada \texttt{build\_preprocessor()} sehingga dapat dinyalakan atau dimatikan. Pengaruhnya terhadap model dibahas bersama PCA pada subbab berikutnya.
 
 \subsubsection{Dimensionality Reduction}
-% Penanggung jawab: C
 PCA diterapkan pada 31 kolom keluaran pipeline yang sudah distandardisasi, dan di-fit pada data train saja. Gambar~\ref{fig:pca} menunjukkan explained variance kumulatifnya. Komponen pertama hanya menjelaskan 13,9\% variance, dan dibutuhkan 12, 14, dan 18 komponen untuk mempertahankan 90\%, 95\%, dan 99\% variance. Variance tersebar di banyak komponen karena sebagian besar fitur tidak saling berkorelasi kuat, sehingga PCA tidak dapat meringkas data ke sedikit komponen.
 
 \begin{figure}[htbp]
@@ -346,12 +333,10 @@ return ColumnTransformer([
 
 KNN, Logistic Regression, dan SVM memakai keluaran pipeline ini. Decision Tree Learning memakai data dari \texttt{split\_xy()} tanpa imputasi dan encoding, karena algoritmanya harus menangani nilai kosong dan atribut kategorikal sendiri.
 
-% ---------------------------------------------------------------------
 \subsection{Implementasi Algoritma}\label{sec:implementasi}
 Setiap algoritma diimplementasikan \textit{from scratch} sebagai kelas dengan method \texttt{fit}, \texttt{predict}, \texttt{predict\_proba}, \texttt{save}, dan \texttt{load}. Method \texttt{predict\_proba} mengembalikan peluang kelas batal untuk setiap baris. Perhitungan di dalam kelas hanya memakai NumPy, sedangkan \texttt{pickle} dari pustaka standar Python dipakai untuk menyimpan model.
 
 \subsubsection{K-Nearest Neighbors}
-% Penanggung jawab: A
 KNN tidak mempelajari parameter saat training. Method \texttt{fit} hanya menyimpan data train. Saat prediksi, untuk setiap baris $x$ dihitung jaraknya ke semua baris train, lalu diambil $k$ tetangga terdekat $N_k(x)$. Kelas KNN mendukung tiga metrik jarak:
 \begin{equation}
     d_{\text{Euclidean}}(x,z)=\sqrt{\sum_{j}(x_j-z_j)^2},\quad
@@ -410,7 +395,6 @@ proba[start:start + self.batch_size] = (w * self.y_[idx]).sum(1) / w.sum(1)
 Kelas ini juga memvalidasi masukan. Nilai \texttt{metric} dan \texttt{weights} yang tidak dikenal, \texttt{feature\_weights} yang tidak positif atau jumlahnya tidak sama dengan jumlah fitur, label selain 0 dan 1, $k$ di luar rentang 1 sampai jumlah data train, serta masukan yang mengandung NaN ditolak dengan pesan kesalahan.
 
 \subsubsection{Decision Tree Learning (C4.5)}
-% Penanggung jawab: B
 Decision Tree Learning (DTL) mengklasifikasikan data dengan mempartisi ruang fitur secara rekursif hingga membentuk struktur pohon keputusan hierarkis. Pada tugas ini, dipilih varian C4.5 \cite{quinlan1993} dibandingkan ID3 dan CART. Algoritma ID3 memiliki beberapa keterbatasan: kriteria pemilihannya (\textit{Information Gain}) bias terhadap atribut dengan banyak nilai unik, tidak mendukung atribut numerik kontinu, serta tidak mampu menangani data yang hilang (\textit{missing values}). Di sisi lain, CART \cite{breiman1984} hanya mendukung pembelahan biner dan memakai Gini Impurity. Varian C4.5 dipilih karena: (1) mengoreksi bias ID3 menggunakan rasio perolehan informasi (\textit{Gain Ratio}); (2) mendukung pembelahan multi-arah (\textit{multi-way split}) alami pada atribut kategorikal; serta (3) memiliki mekanisme pembobotan fraksional (\textit{fractional instance weighting}) untuk menangani nilai kosong tanpa imputasi.
 
 \paragraph{Representasi Struktur Node.}
@@ -467,7 +451,6 @@ if is_missing:
 Method \texttt{predict\_proba} mengembalikan peluang kelas batal (array 1D) dari rasio bobot kelas 1 di daun penampung. Prediksi kelas biner pada \texttt{predict} ditentukan oleh pembandingan peluang dengan \texttt{threshold}. Pengendali \textit{overfitting} mencakup \textit{pre-pruning} (\texttt{max\_depth}, \texttt{min\_samples\_split}, \texttt{min\_samples\_leaf}) serta pemangkasan pohon \textit{post-pruning} (\texttt{ccp\_alpha}) pada Subbab~\ref{sec:dtl-ccp}.
 
 \subsubsection{Logistic Regression}
-% Penanggung jawab: C
 Logistic Regression memodelkan peluang pemesanan dibatalkan dengan fungsi sigmoid dari kombinasi linear fitur:
 \begin{equation}
     p_i=\hat{P}(y_i=1\mid x_i)=\sigma(b_0+b^\top x_i),\qquad \sigma(z)=\frac{1}{1+e^{-z}}.
@@ -517,7 +500,6 @@ if rho > 0:
 Training berhenti setelah \texttt{epochs} epoch, atau lebih awal jika parameter \texttt{tol} diisi dan perubahan nilai $J(b)$ antarepoch lebih kecil dari \texttt{tol}. Jika \texttt{record\_history=True}, bobot, bias, dan nilai $J(b)$ di setiap epoch disimpan untuk keperluan visualisasi kontur pada Subbab~\ref{sec:bonus}. Prediksi bernilai 1 jika $p_i$ lebih besar atau sama dengan threshold, yang secara bawaan 0,5.
 
 \subsubsection{Support Vector Machine}
-% Penanggung jawab: D
 Support Vector Machine (\texttt{SVM}) diimplementasikan dengan formulasi \textit{dual soft-margin SVM} dengan variabel \textit{slack}. Secara internal, label kelas biner $y_i \in \{0, 1\}$ dipetakan menjadi $y_i \in \{-1, +1\}$. Model mencari vektor pengali Lagrange $\alpha = (\alpha_1, \dots, \alpha_N)$ yang memaksimalkan fungsi objektif dual:
 \begin{equation}
     Q(\alpha) = \sum_{i=1}^{N}\alpha_i - \frac{1}{2}\sum_{i=1}^{N}\sum_{j=1}^{N}\alpha_i\alpha_j y_i y_j K(x_i, x_j),
@@ -534,7 +516,7 @@ Kelas \texttt{SVM} mendukung tiga fungsi kernel $K(x_i, x_j)$ yang seluruhnya di
 \end{equation}
 dengan $p$ adalah derajat polinomial (\texttt{degree}), $r$ adalah konstanta bebas (\texttt{coef0}), dan $\gamma$ dapat berupa \texttt{'scale'} ($\frac{1}{d\cdot\text{Var}(X)}$), \texttt{'auto'} ($\frac{1}{d}$), maupun angka eksplisit.
 
-Persoalan \textit{quadratic programming} pada Persamaan~\eqref{eq:svm-dual} diselesaikan dengan algoritma \textit{Simplified Sequential Minimal Optimization} (SMO). Pada setiap iterasi, pasangan $(\alpha_i, \alpha_j)$ diperbarui apabila titik ke-$i$ melanggar kondisi KKT melebihi toleransi \texttt{tol}, dengan batas kotak $[L, H]$ yang menjaga kendala $0 \le \alpha_k \le C$ dan $\sum \alpha_k y_k = 0$. Untuk mempercepat iterasi, vektor galat $E = f(X) - y$ disimpan dalam \textit{cache} dan diperbarui secara inkremental menggunakan kolom matriks kernel $K_{:,i}$ dan $K_{:,j}$ (Kode~\ref{lst:svm-smo}).
+Persoalan \textit{quadratic programming} pada Persamaan~\eqref{eq:svm-dual} diselesaikan dengan algoritma \textit{Simplified Sequential Minimal Optimization} (SMO) \cite{platt1998}. Pada setiap iterasi, pasangan $(\alpha_i, \alpha_j)$ diperbarui apabila titik ke-$i$ melanggar kondisi KKT melebihi toleransi \texttt{tol}, dengan batas kotak $[L, H]$ yang menjaga kendala $0 \le \alpha_k \le C$ dan $\sum \alpha_k y_k = 0$. Untuk mempercepat iterasi, vektor galat $E = f(X) - y$ disimpan dalam \textit{cache} dan diperbarui secara inkremental menggunakan kolom matriks kernel $K_{:,i}$ dan $K_{:,j}$ (Kode~\ref{lst:svm-smo}).
 
 Setelah konvergen, hanya titik dengan $\alpha_i > 10^{-5}$ yang disimpan sebagai \textit{support vector}. Nilai bias $b$ dihitung sebagai rata-rata dari seluruh \textit{support vector} yang tepat berada pada margin ($10^{-5} < \alpha_i < C - 10^{-5}$):
 \begin{equation}
@@ -564,7 +546,6 @@ alphas[i], alphas[j], b = alpha_i_new, alpha_j_new, b_new
 Matriks kernel penuh untuk 21.847 baris data train berukuran $21.847 \times 21.847$, yang dengan tipe \texttt{float64} membutuhkan sekitar 3,8 GB RAM untuk satu matriks saja serta membuat iterasi SMO berbasis Python berjalan sangat lambat. Untuk mengatasi hal ini, \texttt{SVM} menerapkan \textit{stratified subsampling} pada \texttt{\_stratified\_subsample()} dengan nilai bawaan \texttt{max\_samples=5000} (sekitar 200 MB RAM) agar proporsi kelas 67,2\% : 32,8\% tetap terjaga dan hasil tetap \textit{reproducible} melalui \texttt{random\_state}. Pada tahap inferensi, \texttt{decision\_function()} menghitung perkalian matriks kernel terhadap \textit{support vector} per \textit{batch} (\texttt{batch\_size=1024}) sehingga seluruh data validation maupun test dapat diprediksi tanpa lonjakan memori.
 
 \subsubsection{Naive Bayes}
-% Penanggung jawab: E
 Naive Bayes mengasumsikan setiap fitur saling independen jika kelasnya diketahui. Semua fitur diperlakukan sebagai nilai kategorikal. Dua fitur kontinu, \texttt{days\_before\_arrival} dan \texttt{nightly\_rate\_idr}, diubah menjadi 20 bin kuantil. Batas bin dihitung dari data train dengan batas yang sama digabung untuk nilai kuantil yang berulang. Nilai yang tidak masuk ke dalam batas (di luar rentang data train) masuk ke bin pertama atau terakhir.
 
 Peluang prior kelas dihitung dengan Laplace smoothing berparameter $\alpha=1$:
@@ -601,7 +582,6 @@ Pada eksperimen, jumlah bin dibandingkan untuk beberapa kelompok fitur numerik. 
 \subsubsection{Penyimpanan dan Pemuatan Model}
 Method \texttt{save(path)} menyimpan seluruh objek model, termasuk hyperparameter dan atribut hasil training, ke sebuah berkas dengan \texttt{pickle}. Method kelas \texttt{load(path)} membaca berkas tersebut dan mengembalikan objek yang siap dipakai untuk prediksi tanpa training ulang. Notebook menyimpan setiap model ke \path{output/models/}, memuatnya kembali, lalu memeriksa bahwa prediksi model hasil muat sama dengan model aslinya. Untuk KNN, berkas berisi seluruh data train (sekitar 5,8 MB) karena KNN menyimpan data tersebut sebagai modelnya.
 
-% ---------------------------------------------------------------------
 \subsection{Hasil dan Analisis}\label{sec:hasil}
 Semua angka pada bagian ini dihitung pada data validation (5.462 baris) dengan Macro F1 sebagai metrik utama.
 
@@ -630,7 +610,6 @@ Tujuh konfigurasi C4.5 dicoba, dengan \texttt{max\_depth} antara 12 dan 18, \tex
 Tuning dilakukan menggunakan \textit{stratified subsample} sebanyak 3.000 baris data train (\texttt{max\_samples=3000}, \texttt{max\_passes=5}, \texttt{random\_state=42}) agar eksperimen berjalan cepat dengan memori ringan, lalu dievaluasi pada seluruh 5.462 baris validation. Grid yang diuji mencakup ketiga kernel wajib: Linear dengan $C \in \{0{,}1,\; 1{,}0,\; 10{,}0\}$, Polynomial dengan $\texttt{degree} \in \{2, 3\}$ dan $C \in \{1{,}0,\; 10{,}0\}$ ($\texttt{gamma='scale'}$, $\texttt{coef0=1,0}$), serta Gaussian (RBF) dengan $C \in \{1{,}0,\; 10{,}0\}$ dan $\texttt{gamma} \in \{\texttt{'scale'},\; 0{,}1\}$.
 
 Pada pengaturan dasar ($C=1{,}0$, $\texttt{gamma='scale'}$), kernel non-linear memberikan performa Macro F1 yang lebih tinggi dibandingkan kernel linear, yaitu Polynomial (0,768) dan Gaussian/RBF (0,763) dibandingkan Linear (0,741). Hal ini menunjukkan bahwa pola pemisahan antara pemesanan yang dibatalkan dan tidak dibatalkan bersifat non-linear. Konfigurasi terbaik dari keseluruhan grid tuning adalah kernel Gaussian (RBF) dengan $C=10$ dan $\texttt{gamma='scale'}$, yang mencapai Macro F1 0,777, accuracy 0,814, precision kelas batal 0,764, dan recall 0,624 dengan 1.381 support vector. Menaikkan $C$ dari 1 ke 10 terutama menaikkan recall kelas batal (0,569 menjadi 0,624).
-
 
 \paragraph{Logistic Regression.} Tuning dilakukan dalam dua tahap dengan maksimal 30 epoch dan \texttt{tol} $10^{-5}$. Tahap pertama mencari learning rate $\eta\in\{0{,}005;\,0{,}01;\,0{,}05;\,0{,}1\}$ dan \texttt{batch\_size} $\in\{1,32,256\}$ tanpa regularisasi. Kombinasi terbaik adalah $\eta=0{,}005$ dengan \texttt{batch\_size=1} (Macro F1 0,747). Dengan \texttt{batch\_size=1}, learning rate yang lebih besar membuat update terlalu berisik, sehingga Macro F1 turun menjadi 0,726 pada $\eta=0{,}05$ dan 0,693 pada $\eta=0{,}1$. \textit{Mini-batch} 32 dengan $\eta=0{,}1$ hanya 0,002 lebih rendah, tetapi sekitar 20 kali lebih cepat karena jumlah update per epoch jauh lebih sedikit.
 
@@ -766,10 +745,8 @@ Untuk submisi, pipeline preprocessing dan kelima model di-fit ulang pada seluruh
 
 Notebook dibuat \textit{reproducible} dengan \textit{seed} tetap (42) untuk pembagian data, subsample SVM, dan urutan data Logistic Regression. KNN, Decision Tree, dan Naive Bayes tidak memakai unsur acak. Notebook yang dijalankan ulang dari awal menghasilkan berkas submisi yang sama persis dengan berkas yang dikirim ke Kaggle.
 
-% ---------------------------------------------------------------------
 \subsection{Bonus}\label{sec:bonus}
 \subsubsection{Cost-Sensitive Classification}
-% Penanggung jawab: A
 \textit{False positive} (pemesanan diprediksi batal padahal tamu datang) dapat membuat penginapan \textit{overbooked}, sehingga dianggap dua kali lebih mahal daripada \textit{false negative} (pemesanan diprediksi tidak batal padahal dibatalkan) \cite{spesifikasi}. Total biaya yang diminimalkan adalah
 \begin{equation}
     \text{Biaya}=2\cdot FP+FN.
@@ -805,9 +782,7 @@ Threshold dengan biaya terkecil adalah 0,65. Biaya turun dari 1.026 menjadi 948,
 
 Threshold optimal dekat dengan nilai teori 2/3. Kurva biaya cukup datar antara 0,60 dan 0,70 (biaya 948 sampai 964), sehingga threshold di rentang tersebut memberi hasil yang mirip. Macro F1 turun dari 0,843 menjadi 0,818 karena lebih banyak pemesanan batal yang terlewat. Karena Kaggle menilai dengan Macro F1, submisi sebaiknya tetap memakai threshold 0,5, sedangkan threshold 0,65 dipakai jika tujuannya meminimalkan biaya. Threshold dipilih dan dinilai pada data validation yang sama, sehingga penghematan 8\% kemungkinan sedikit optimistis. Selain menggeser threshold, biaya juga dapat dimasukkan saat training, misalnya dengan class weight pada Logistic Regression dan SVM atau bobot sampel pada DTL.
 
-
 \subsubsection{Visualisasi Decision Tree (\texorpdfstring{Top-$N$}{Top-N} Percabangan)}
-% Penanggung jawab: B
 Sesuai spesifikasi tugas besar, representasi struktur pohon keputusan divisualisasikan dalam dua format: representasi teks hierarkis melalui method \texttt{print\_tree()} dan diagram grafis pohon melalui method \texttt{plot\_tree()}. Untuk menjaga keterbacaan pada pohon yang dalam, kedua fungsi mendukung parameter \texttt{max\_depth} untuk membatasi visualisasi hingga top-$N$ level percabangan teratas.
 
 Gambar~\ref{fig:dtl-tree} menampilkan visualisasi percabangan hingga kedalaman 3 ($N=3$) dari model C4.5 terbaik. Setiap kotak merepresentasikan node internal atau daun, yang memuat nama fitur penguji atau label kelas prediksi, ambang batas pembelahan, serta sebaran bobot kelas.
@@ -822,7 +797,6 @@ Gambar~\ref{fig:dtl-tree} menampilkan visualisasi percabangan hingga kedalaman 3
 Struktur percabangan teratas pohon sesuai dengan temuan pada Subbab~\ref{sec:eda}. Split pertama adalah \texttt{days\_before\_arrival} $\leq 149{,}5$ hari, fitur yang paling berhubungan dengan pembatalan. Di kedua cabang, split berikutnya adalah \texttt{prior\_completed\_bookings} $\leq 0{,}5$: tamu yang pernah menyelesaikan pemesanan hampir tidak pernah batal (2 dari 462,9 sampel berbobot di cabang kiri). Pemesanan lebih dari 149,5 hari sebelum kedatangan tanpa riwayat pemesanan sebagian besar diprediksi batal, kecuali kedatangan di awal tahun untuk harga rendah dan di bulan Desember untuk harga tinggi. Jumlah sampel di setiap node berupa pecahan karena baris dengan nilai kosong dibagi ke semua cabang sesuai proporsinya.
 
 \subsubsection{Optimasi Model Decision Tree (Cost-Complexity Pruning)}\label{sec:dtl-ccp}
-% Penanggung jawab: B
 Sebagai pemenuhan bonus optimasi model (Bonus 6 pada spesifikasi tugas besar), diimplementasikan algoritma Cost-Complexity Pruning (CCP) \cite{breiman1984, quinlan1993} pada kelas \texttt{C45Classifier}.
 
 \paragraph{Formulasi Matematis.}
@@ -871,7 +845,6 @@ Eksperimen pemangkasan dijalankan dengan memvariasikan $\alpha \in \{0{,}0, 0{,}
 Tanpa pruning ($\alpha=0$), pohon memiliki 473 daun dengan Macro F1 validation 0,811 dan selisih train dengan validation 0,019. Nilai $\alpha=0{,}0004$ memangkas pohon menjadi 153 daun (68\% lebih sedikit). Nilai $\alpha$ sekecil ini hanya menghapus cabang yang tidak menurunkan kesalahan sama sekali, tetapi Macro F1 validation naik menjadi 0,8165 dan selisihnya turun menjadi 0,013. Nilai $\alpha=0{,}5$ dan $1$ memberi 143 dan 133 daun dengan Macro F1 yang hampir sama. Pada $\alpha=2$ (105 daun) Macro F1 mulai turun, dan pada $\alpha=5$ (63 daun) turun menjadi 0,806 karena pohon terlalu sederhana. Jadi, pruning dengan $\alpha$ kecil membuat pohon jauh lebih ringkas sekaligus sedikit menaikkan Macro F1 validation.
 
 \subsubsection{Kontur Log-Loss Logistic Regression}
-% Penanggung jawab: C
 Agar fungsi log-loss dapat digambar sebagai garis kontur, Logistic Regression dilatih pada satu fitur saja, yaitu \texttt{days\_before\_arrival} yang sudah distandardisasi, ditambah bias. Dengan begitu, parameternya hanya $(\theta_0,\theta_1)$, dengan $\theta_0$ sebagai bias dan $\theta_1$ sebagai bobot fitur. Model dilatih dengan \textit{full batch}, $\eta=0{,}5$, dan 60 epoch, sehingga setiap epoch adalah satu langkah gradien dan lintasannya terlihat mulus. Parameter \texttt{record\_history=True} menyimpan $(\theta_0,\theta_1)$ dan log-loss di setiap epoch.
 
 Fungsi \texttt{make\_contour\_video} pada \path{src/logreg_contour.py} menghitung log-loss pada grid $(\theta_0,\theta_1)$ di sekitar lintasan, menggambar konturnya, lalu menganimasikan lintasan parameter bersama kurva log-loss per epoch dengan \texttt{matplotlib.animation}. Setiap epoch menjadi satu frame. Video disimpan ke \path{output/figures/} dalam format \texttt{.mp4} jika ffmpeg tersedia, atau \texttt{.gif} jika tidak. Gambar~\ref{fig:kontur} adalah frame terakhir video tersebut.
@@ -886,7 +859,6 @@ Fungsi \texttt{make\_contour\_video} pada \path{src/logreg_contour.py} menghitun
 Kontur log-loss berbentuk elips dengan satu titik minimum karena log-loss Logistic Regression merupakan fungsi konveks. Parameter bergerak dari $(0,0)$ dengan log-loss 0,693, yaitu $\ln 2$ karena semua data diberi peluang 0,5, menuju $\theta_0=-0{,}79$ dan $\theta_1=0{,}98$ dengan log-loss 0,540. Langkah di awal besar, lalu makin kecil saat mendekati minimum karena gradiennya mengecil, dan log-loss sudah hampir tidak berubah setelah sekitar 30 epoch. Nilai $\theta_1$ yang positif berarti peluang batal naik jika \texttt{days\_before\_arrival} makin besar, sedangkan $\theta_0$ yang negatif sesuai dengan proporsi pemesanan batal yang hanya 32,8\%.
 
 \subsubsection{Visualisasi SVM}
-% Penanggung jawab: D
 Modul \path{src/svm_visualization.py} menyediakan fungsi \texttt{plot\_svm\_kernels\_2d()} untuk menampilkan area keputusan, bidang pemisah ($f(x)=0$), garis margin ($f(x)=\pm 1$), serta titik \textit{support vector} untuk ketiga kernel (Linear, Polynomial, dan Gaussian) secara berdampingan pada bidang dua dimensi.
 
 Pada percobaan awal dengan reduksi dimensi PCA 2D terhadap 31 fitur, dua komponen utama hanya menangkap sekitar 27\% variansi total sehingga titik kelas batal dan tidak batal saling bertumpuk. Dengan rasio kelas 67,2\% : 32,8\% dan $C=1$, kernel Linear dan Polynomial cenderung memprediksi seluruh area grafik sebagai kelas mayoritas (kelas 0) sehingga garis pemisah tidak muncul di dalam area plot, sementara kernel Gaussian tetap mampu membentuk batas non-linear.
@@ -903,7 +875,6 @@ Oleh karena itu, visualisasi akhir menggunakan dua fitur asli yang paling berkor
 Gambar~\ref{fig:svm-viz} memperlihatkan perbedaan karakteristik geometris ketiga kernel secara jelas: kernel Linear membentuk batas pemisah berupa garis lurus, kernel Polynomial menghasilkan kurva melengkung mengikuti interaksi fitur berderajat tiga, dan kernel Gaussian (RBF) membentuk wilayah keputusan lokal yang paling fleksibel mengikuti kepadatan titik \textit{support vector}.
 
 \subsubsection{Visualisasi Naive Bayes}
-% Penanggung jawab: E
 Struktur Bayesian network yang diasumsikan Naive Bayes digambar dengan matplotlib pada bagian Graf Naive Bayes di notebook dan disimpan ke \path{output/figures/naive_bayes_graph.png}. Hasilnya ditunjukkan pada Gambar~\ref{fig:nb-graph}.
 
 \begin{figure}[htbp]
@@ -921,10 +892,8 @@ Graf ini tidak memiliki panah antarfitur (hanya ke parent) sesuai dengan asumsi 
     \label{eq:nb-independen}
 \end{equation}
 
-% =====================================================================
 \clearpage
 \section{Kesimpulan dan Saran}
-% Penanggung jawab: E
 \subsection{Kesimpulan}
 Kelima algoritma, yaitu KNN, Decision Tree Learning (C4.5), Logistic Regression (L1, L2, dan Elastic Net), SVM (kernel linear, polynomial, dan Gaussian), dan Naive Bayes, berhasil diimplementasikan \textit{from scratch} dengan NumPy, dapat disimpan dan dimuat ulang, serta dibandingkan dengan scikit-learn.
 
@@ -945,7 +914,6 @@ Kelima algoritma, yaitu KNN, Decision Tree Learning (C4.5), Logistic Regression 
     \item Pencarian split Decision Tree dan perhitungan jarak KNN dapat dipercepat dengan operasi NumPy yang lebih tervektorisasi atau dengan mengurangi jumlah kandidat threshold.
 \end{enumerate}
 
-% =====================================================================
 \pagebreak
 \section{Pembagian Tugas Tiap Anggota Kelompok}
 \begin{table}[ht]
@@ -965,7 +933,6 @@ Kelima algoritma, yaitu KNN, Decision Tree Learning (C4.5), Logistic Regression 
     \caption{Pembagian tugas anggota kelompok}
 \end{table}
 
-% =====================================================================
 \renewcommand{\refname}{Daftar Pustaka}
 \addcontentsline{toc}{section}{Daftar Pustaka}
 \begin{thebibliography}{9}
@@ -994,7 +961,6 @@ H. Zou dan T. Hastie, ``Regularization and Variable Selection via the Elastic Ne
 J. C. Platt, ``Sequential Minimal Optimization: A Fast Algorithm for Training Support Vector Machines,'' Technical Report MSR-TR-98-14, Microsoft Research, 1998.
 \end{thebibliography}
 
-% =====================================================================
 \clearpage
 \section{Lampiran}
 \subsection{Form Penggunaan \textit{Generative} AI}
@@ -1035,7 +1001,7 @@ J. C. Platt, ``Sequential Minimal Optimization: A Fast Algorithm for Training Su
         \hline
         \textbf{Pembuatan Teks:} menggunakan tools seperti ChatGPT, Gemini, Paperpal, Copilot, GrammarlyGO, WordAI, WriteSonic, Jasper, Jenni AI, atau sejenisnya. & Ya/\sout{Tidak}* & AI-assisted idea generation and structuring \\
         \hline
-        \textbf{Bantuan Diskusi dalam Penyusunan Konten:} menggunakan tools seperti ChatGPT, Gemini, Copilot, Perplexity, Jenni AI, Zoom-Companion, atau sejenisnya. & Ya/\sout{Tidak}* & AI task completion-Human evaluation (using agentic AI) \\
+        \textbf{Bantuan Diskusi dalam Penyusunan Konten:} menggunakan tools seperti ChatGPT, Gemini, Copilot, Perplexity, Jenni AI, Zoom-Companion, atau sejenisnya. & Ya/\sout{Tidak}* & AI task completion-Human evaluation \\
         \hline
         \textbf{Pembuatan Gambar, Video, dan/atau Grafik:} menggunakan tools seperti Craiyon, DALL-E, Midjourney, Stable Diffusion, Microsoft Designer, Gemini, Canva AI, atau sejenisnya. & \sout{Ya}/Tidak* & No AI \\
         \hline
@@ -1047,14 +1013,24 @@ J. C. Platt, ``Sequential Minimal Optimization: A Fast Algorithm for Training Su
 \noindent \sout{Saya}/Kami* juga menyatakan bahwa setiap penggunaan AI/kecerdasan buatan yang dilakukan pada mata kuliah tersebut telah dinyatakan di dalam surat ini.
 
 \vspace{0.5em}
-\hfill\begin{minipage}{6.5cm}
-    \raggedleft
-    Bandung, 24 November 2026\par
-    \vspace{0.3em}
-    \includegraphics[height=2.2cm]{ttd.jpg}\par
-    \vspace{0.2em}
-    a.n. Neswa Eka Anggara\\
-    13524136\par
-\end{minipage}
+\begin{flushright}
+Bandung, 24 November 2026
+\end{flushright}
+
+\vspace{0.5em}
+\begin{center}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{@{}*{3}{>{\centering\arraybackslash}p{0.3\textwidth}}@{}}
+    \includegraphics[height=1.8cm,width=0.28\textwidth,keepaspectratio]{ttd_jordan.png} &
+    \includegraphics[height=1.8cm,width=0.28\textwidth,keepaspectratio]{ttd_jonathan.png} &
+    \includegraphics[height=1.8cm,width=0.28\textwidth,keepaspectratio]{ttd_ramadhian.png} \\
+    Muhammad Jordan Ferimeison & Jonathan Alveraldo Bangun & Ramadhian Nabil Firdaus Gumay \\
+    13524047 & 13524120 & 13524126 \\[1.5em]
+    \includegraphics[height=1.8cm,width=0.28\textwidth,keepaspectratio]{ttd_neswa.png} &
+    \includegraphics[height=1.8cm,width=0.28\textwidth,keepaspectratio]{ttd_reysha.png} & \\
+    Neswa Eka Anggara & Reysha Syafitri Mulya Ramadhan & \\
+    13524136 & 13524137 & \\
+\end{tabular}
+\end{center}
 
 \end{document}
