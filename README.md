@@ -54,7 +54,7 @@ Notebook `src/main.ipynb` membaca data dari `data/` di root repository, baik dij
    jupyter notebook src/main.ipynb
    ```
 
-2. Pilih **Run All**. Seluruh notebook selesai dalam beberapa menit karena KNN *from scratch* menghitung jarak ke seluruh data train.
+2. Pilih **Run All**. Seluruh notebook selesai dalam sekitar 18 menit. Bagian paling lama adalah tuning KNN, Logistic Regression, SVM, dan Decision Tree, karena semua model diimplementasikan *from scratch*.
 3. Model yang sudah dilatih tersimpan di `output/models/`, dan grafik tersimpan di `output/figures/`.
 
 Jika memakai Google Colab, upload juga folder `src/` (termasuk `src/models/` dan `src/preprocessing.py`) ke direktori kerja Colab agar notebook dapat meng-import kelas model.

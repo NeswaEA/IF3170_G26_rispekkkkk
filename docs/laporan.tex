@@ -459,11 +459,85 @@ Training berhenti setelah \texttt{epochs} epoch, atau lebih awal jika parameter 
 
 \subsubsection{Support Vector Machine}
 % Penanggung jawab: D
-\TODO{Soft-margin dual, SMO, kernel Linear, Polynomial, Gaussian, strategi untuk data besar.}
+Support Vector Machine (\texttt{SVM}) yang kami implementasikan menggunakan formulasi \textit{dual soft-margin SVM} dengan variabel \textit{slack}. Secara internal, label kelas biner $y_i \in \{0, 1\}$ dipetakan menjadi $y_i \in \{-1, +1\}$. Model mencari vektor pengali Lagrange $\alpha = (\alpha_1, \dots, \alpha_N)$ yang memaksimalkan fungsi objektif dual:
+\begin{equation}
+    Q(\alpha) = \sum_{i=1}^{N}\alpha_i - \frac{1}{2}\sum_{i=1}^{N}\sum_{j=1}^{N}\alpha_i\alpha_j y_i y_j K(x_i, x_j),
+    \label{eq:svm-dual}
+\end{equation}
+dengan kendala $0 \le \alpha_i \le C$ untuk setiap $i$ dan $\sum_{i=1}^{N}\alpha_i y_i = 0$. Parameter $C > 0$ mengatur keseimbangan antara lebar \textit{margin} dan penalti terhadap pelanggaran \textit{margin}.
+
+Kelas \texttt{SVM} mendukung tiga fungsi kernel $K(x_i, x_j)$ yang seluruhnya dihitung secara \textit{vectorized} dengan NumPy:
+\begin{equation}
+    K_{\text{Linear}}(x,z) = x^\top z,\quad
+    K_{\text{Poly}}(x,z) = (\gamma\, x^\top z + r)^p,\quad
+    K_{\text{RBF}}(x,z) = \exp\!\big(-\gamma\lVert x - z\rVert^2\big),
+    \label{eq:svm-kernel}
+\end{equation}
+dengan $p$ adalah derajat polinomial (\texttt{degree}), $r$ adalah konstanta bebas (\texttt{coef0}), dan $\gamma$ dapat berupa \texttt{'scale'} ($\frac{1}{d\cdot\text{Var}(X)}$), \texttt{'auto'} ($\frac{1}{d}$), maupun angka eksplisit.
+
+Persoalan \textit{quadratic programming} pada Persamaan~\eqref{eq:svm-dual} diselesaikan dengan algoritma \textit{Simplified Sequential Minimal Optimization} (SMO). Pada setiap iterasi, pasangan $(\alpha_i, \alpha_j)$ diperbarui apabila titik ke-$i$ melanggar kondisi KKT melebihi toleransi \texttt{tol}, dengan batas kotak $[L, H]$ yang menjaga kendala $0 \le \alpha_k \le C$ dan $\sum \alpha_k y_k = 0$. Untuk mempercepat iterasi, vektor galat $E = f(X) - y$ disimpan dalam \textit{cache} dan diperbarui secara inkremental menggunakan kolom matriks kernel $K_{:,i}$ dan $K_{:,j}$ (Cuplikan~\ref{lst:svm-smo}).
+
+Setelah konvergen, hanya titik dengan $\alpha_i > 10^{-5}$ yang disimpan sebagai \textit{support vector}. Nilai bias $b$ dihitung sebagai rata-rata dari seluruh \textit{support vector} yang tepat berada pada margin ($10^{-5} < \alpha_i < C - 10^{-5}$):
+\begin{equation}
+    b = y_{sv} - \sum_{k \in SV} \alpha_k y_k K(x_k, x_{sv}).
+    \label{eq:svm-bias}
+\end{equation}
+Untuk kernel linear, vektor bobot $w = \sum_{k \in SV}\alpha_k y_k x_k$ juga dihitung langsung agar inferensi cukup menjalankan $Xw + b$. Skor keputusan $f(x) = \sum_{k \in SV}\alpha_k y_k K(x_k, x) + b$ dipetakan menjadi label $1$ jika $f(x) \ge 0$ pada \texttt{predict}, serta dikonversi menjadi estimasi peluang 1D melalui fungsi sigmoid $\sigma(f(x))$ pada \texttt{predict\_proba}.
+
+\begin{lstlisting}[caption={Pembaruan pasangan $(\alpha_i, \alpha_j)$ dan \textit{error cache} pada \texttt{SVM.fit}},label={lst:svm-smo}]
+eta = 2.0 * K[i, j] - K[i, i] - K[j, j]
+if eta >= 0.0:
+    continue
+alpha_j_new = np.clip(alpha_j - (y_j * (E_i - E_j)) / eta, L, H)
+if abs(alpha_j_new - alpha_j_old) < 1e-5:
+    continue
+alpha_i_new = alpha_i + y_i * y_j * (alpha_j_old - alpha_j_new)
+# ... hitung b_new dari b1 dan b2 ...
+errors += (
+    y_i * (alpha_i_new - alpha_i_old) * K[:, i]
+    + y_j * (alpha_j_new - alpha_j_old) * K[:, j]
+    + (b_new - b)
+)
+alphas[i], alphas[j], b = alpha_i_new, alpha_j_new, b_new
+\end{lstlisting}
+
+\paragraph{Strategi untuk Data Besar.}
+Matriks kernel penuh untuk 21.847 baris data train berukuran $21.847 \times 21.847$, yang dengan tipe \texttt{float64} membutuhkan sekitar 3,8 GB RAM untuk satu matriks saja serta membuat iterasi SMO berbasis Python berjalan sangat lambat. Untuk mengatasi hal ini, \texttt{SVM} menerapkan \textit{stratified subsampling} pada \texttt{\_stratified\_subsample()} dengan nilai bawaan \texttt{max\_samples=5000} (sekitar 200 MB RAM) agar proporsi kelas 67,2\% : 32,8\% tetap terjaga dan hasil tetap \textit{reproducible} melalui \texttt{random\_state}. Pada tahap inferensi, \texttt{decision\_function()} menghitung perkalian matriks kernel terhadap \textit{support vector} per \textit{batch} (\texttt{batch\_size=1024}) sehingga seluruh data validation maupun test dapat diprediksi tanpa lonjakan memori.
 
 \subsubsection{Naive Bayes}
 % Penanggung jawab: E
-\TODO{Prior, likelihood, Laplace smoothing, log-probability, diskretisasi fitur numerik.}
+Naive Bayes mengasumsikan setiap fitur saling independen jika kelasnya diketahui. Semua fitur diperlakukan sebagai nilai kategorikal. Dua fitur kontinu, \texttt{days\_before\_arrival} dan \texttt{nightly\_rate\_idr}, diubah menjadi 20 bin kuantil. Batas bin dihitung dari data train dengan batas yang sama digabung untuk nilai kuantil yang berulang. Nilai yang tidak masuk ke dalam batas (di luar rentang data train) masuk ke bin pertama atau terakhir.
+
+Peluang prior kelas dihitung dengan Laplace smoothing berparameter $\alpha=1$:
+\begin{equation}
+    P(y=c)=\frac{N_c+\alpha}{N+2\alpha},\qquad c\in\{0,1\},
+    \label{eq:nb-prior}
+\end{equation}
+dengan $N_c$ jumlah baris train pada kelas $c$ dan $N$ jumlah seluruh baris train. Untuk nilai kategori $v$ pada fitur ke-$j$, likelihood-nya adalah
+\begin{equation}
+    P(x_j=v\mid y=c)=\frac{N_{jvc}+\alpha}{N_{jc}+\alpha K_j},
+    \label{eq:nb-likelihood}
+\end{equation}
+dengan $N_{jvc}$ jumlah baris kelas $c$ yang memiliki nilai $v$, $N_{jc}$ jumlah nilai fitur ke-$j$ yang terisi pada kelas $c$, dan $K_j$ jumlah kategori fitur tersebut yang ditemukan di data train. Penambahan $\alpha$ mencegah peluang menjadi nol ketika suatu kategori jarang muncul.
+
+Untuk menghindari hasil kali peluang yang sangat kecil, prediksi dihitung dalam log-space. Skor kelas merupakan log prior ditambah log likelihood setiap fitur yang teramati:
+\begin{equation}
+    \log P(y=c, x)=\log P(y=c)+\sum_{j\in O(x)}\log P(x_j\mid y=c),
+    \label{eq:nb-log-score}
+\end{equation}
+dengan $O(x)$ himpunan fitur yang nilai dan kategorinya dikenali saat training. Nilai kosong dan kategori yang tidak terdefinisi sebelumnya dilewati. Kelas dengan skor terbesar dipilih sebagai prediksi (\textit{maximum a posteriori}/MAP). Peluang kelas batal diperoleh dengan normalisasi kedua skor menggunakan \texttt{np.logaddexp} agar perhitungannya tetap stabil secara numerik.
+
+\begin{lstlisting}[caption={Penghitungan log-likelihood gabungan pada \texttt{NaiveBayes.joint\_log\_likelihood}},label={lst:nb-log-likelihood}]
+jll = np.tile(self.class_log_prior_, (len(A), 1))
+for j, (cats, log_prob) in enumerate(zip(self.categories_, self.feature_log_prob_)):
+    lookup = {v: k for k, v in enumerate(cats)}
+    codes = np.array([lookup.get(v, -1) for v in A[:, j]], dtype=int)
+    seen = codes >= 0
+    jll[seen] += log_prob[:, codes[seen]].T
+return jll
+\end{lstlisting}
+
+Pada eksperimen, jumlah bin dibandingkan untuk beberapa kelompok fitur numerik. Konfigurasi terbaik memakai 20 bin hanya untuk \texttt{days\_before\_arrival} dan \texttt{nightly\_rate\_idr}, fitur numerik lainnya tetap menjadi kategori diskret. Batas bin dan peluang kategori dipelajari dari data train, lalu digunakan kembali pada data validation dan test.
 
 \subsubsection{Penyimpanan dan Pemuatan Model}
 Method \texttt{save(path)} menyimpan seluruh objek model, termasuk hyperparameter dan atribut hasil training, ke sebuah berkas dengan \texttt{pickle}. Method kelas \texttt{load(path)} membaca berkas tersebut dan mengembalikan objek yang siap dipakai untuk prediksi tanpa training ulang. Notebook menyimpan setiap model ke \path{output/models/}, memuatnya kembali, lalu memeriksa bahwa prediksi model hasil muat sama dengan model aslinya. Untuk KNN, berkas berisi seluruh data train (sekitar 5,8 MB) karena KNN menyimpan data tersebut sebagai modelnya.
@@ -489,6 +563,11 @@ Setelah itu, fitur diberi bobot sesuai Persamaan~\ref{eq:knn-bobot}. \texttt{day
 Pengali dipilih pada data validation yang sama, sehingga hasilnya diuji ulang dengan 3-fold cross-validation pada seluruh \texttt{train.csv}, dengan pipeline di-fit ulang di setiap fold. Macro F1 rata-rata naik dari 0,8305 (standar deviasi 0,005) tanpa pembobotan menjadi 0,8397 (standar deviasi 0,008) dengan pembobotan, sehingga kenaikannya tidak hanya terjadi pada satu pembagian data.
 
 Model akhir KNN memakai $k=21$, voting \texttt{distance}, jarak Manhattan, serta pengali 3 dan 2 untuk kedua fitur tersebut. Model ini mencapai Macro F1 0,843 dan accuracy 0,865. Untuk kelas batal, precision 0,823, recall 0,747, dan F1 0,783. Dari 1.789 pemesanan yang batal di validation, 452 tidak terdeteksi, sedangkan 287 pemesanan yang tidak batal diprediksi batal.
+
+\paragraph{SVM.}
+Tuning dilakukan menggunakan \textit{stratified subsample} sebanyak 3.000 baris data train (\texttt{max\_samples=3000}, \texttt{max\_passes=5}, \texttt{random\_state=42}) agar eksperimen berjalan cepat dengan memori ringan, lalu dievaluasi pada seluruh 5.462 baris validation. Grid yang diuji mencakup ketiga kernel wajib: Linear dengan $C \in \{0{,}1,\; 1{,}0,\; 10{,}0\}$, Polynomial dengan $\texttt{degree} \in \{2, 3\}$ dan $C \in \{1{,}0,\; 10{,}0\}$ ($\texttt{gamma='scale'}$, $\texttt{coef0=1,0}$), serta Gaussian (RBF) dengan $C \in \{1{,}0,\; 10{,}0\}$ dan $\texttt{gamma} \in \{\texttt{'scale'},\; 0{,}1\}$.
+
+Pada pengaturan dasar ($C=1{,}0$, $\texttt{gamma='scale'}$), kernel non-linear memberikan performa Macro F1 yang lebih tinggi dibandingkan kernel linear, yaitu Polynomial (0,768) dan Gaussian/RBF (0,763) dibandingkan Linear (0,741). Hal ini menunjukkan bahwa pola pemisahan antara pemesanan yang dibatalkan dan tidak dibatalkan bersifat non-linear. Konfigurasi terbaik dari keseluruhan grid tuning adalah \TODO{isi kernel, C, degree/gamma, Macro F1, Accuracy, Precision, Recall, dan jumlah support vector dari hasil run final main.ipynb}.
 
 \TODO{Grid dan hasil tuning DTL, Logistic Regression, SVM, dan Naive Bayes (B, C, D, E).}
 
@@ -542,10 +621,10 @@ Model akhir Logistic Regression memakai Elastic Net dengan $\lambda=10^{-4}$, \t
             & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
         Logistic Regression & From scratch & 0,790 & 0,644 & 0,747 & 10,9 \\
             & scikit-learn & 0,786 & 0,636 & 0,742 & 5,1 \\
-        SVM & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-        Naive Bayes & From scratch & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
-            & scikit-learn & \TODO{} & \TODO{} & \TODO{} & \TODO{} \\
+        SVM & From scratch & 0,814 & 0,687 & 0,777 & 13,7 \\
+            & scikit-learn & 0,814 & 0,687 & 0,777 & 0,6 \\
+        Naive Bayes & From scratch & 0,779 & 0,639 & 0,740 & 0,114 \\
+            & scikit-learn & 0,779 & 0,639 & 0,740 & 0,012 \\
         \bottomrule
     \end{tabular}
     \caption{Perbandingan implementasi \textit{from scratch} dan scikit-learn pada data validation.}
@@ -555,7 +634,30 @@ Waktu pada Tabel~\ref{tab:perbandingan-sklearn} mencakup \texttt{fit} dan \textt
 
 \paragraph{KNN.} KNN \textit{from scratch} dibandingkan dengan \texttt{KNeighborsClassifier} pada parameter yang sama ($k=21$, \texttt{distance}, Manhattan). scikit-learn tidak memiliki parameter bobot fitur, sehingga \texttt{KNeighborsClassifier} diberi data yang sudah dikalikan dengan pengali yang sama. Prediksi keduanya identik pada seluruh 5.462 baris validation, sehingga semua metriknya sama. Kesamaan ini juga diperiksa pada kombinasi lain, yaitu Euclidean, Manhattan, dan Minkowski ($p=3$) dengan kedua cara voting. Nilai \texttt{predict\_proba} dapat berbeda pada sebagian kecil baris ketika beberapa tetangga memiliki jarak yang persis sama di batas ke-$k$, karena tetangga yang terpilih dapat berbeda. Perbedaan ini tidak mengubah label prediksi. Implementasi \textit{from scratch} sekitar 30 kali lebih lambat karena menghitung jarak ke seluruh data train secara \textit{brute force} dengan NumPy, sedangkan scikit-learn memakai rutin yang sudah dioptimasi.
 
-\TODO{Analisis DTL, Logistic Regression, SVM, dan Naive Bayes (B, C, D, E).}
+\paragraph{Naive Bayes.} \texttt{CategoricalNB} tidak menerima nilai kosong, sehingga kesetaraan implementasi diuji setelah nilai kosong dan kategori yang tidak dikenal diisi dengan modus pada kedua masukan. Pada masukan yang sama, peluang yang dihitung kedua implementasi berbeda paling banyak $6{,}33\times10^{-15}$ dan prediksinya identik pada seluruh baris validation. Macro F1 keduanya adalah 0,740. Implementasi utama \textit{from scratch}, yang melewati nilai kosong alih-alih mengimputasinya, mencapai Macro F1 0,744. Selisih ini menunjukkan dampak strategi penanganan missing values pada split tersebut, bukan perbedaan rumus Naive Bayes. Pada pengujian imputasi, waktu implementasi Naive Bayes \textit{from scratch} juga lebih lambat.
+
+\paragraph{SVM.}
+Untuk memvalidasi kesesuaian algoritma SMO \textit{from scratch}, ketiga kernel dibandingkan langsung dengan \texttt{sklearn.svm.SVC} pada subsample \textit{stratified} 3.000 baris dan hyperparameter yang identik ($C=1{,}0$, $\texttt{gamma='scale'}$, serta $\texttt{degree=3}$, $\texttt{coef0=1,0}$ untuk Polynomial). Hasil perbandingan pada data validation tercantum pada Tabel~\ref{tab:svm-sklearn}.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \begin{tabular}{@{}l r r r@{}}
+        \toprule
+        Kernel & Macro F1 (\textit{scratch}) & Macro F1 (scikit-learn) & Prediksi identik \\
+        \midrule
+        Linear & 0,741 & 0,742 & 99,5\% \\
+        Polynomial & 0,768 & 0,769 & 99,8\% \\
+        Gaussian (RBF) & 0,763 & 0,763 & 100,0\% \\
+        \bottomrule
+    \end{tabular}
+    \caption{Validasi SVM \textit{from scratch} terhadap \texttt{SVC} pada subsample 3.000 baris yang sama.}
+    \label{tab:svm-sklearn}
+\end{table}
+
+Prediksi SVM \textit{from scratch} mencapai kesamaan 99,5\% hingga 100,0\% dengan \texttt{SVC}, dengan selisih Macro F1 paling besar 0,001. Perbedaan sangat kecil pada kernel Linear dan Polynomial wajar terjadi karena Simplified SMO memilih indeks pasangan kedua secara acak, sedangkan \texttt{SVC} memakai heuristik pemilihan \textit{working set} pada pustaka \texttt{libsvm}. Dari sisi komputasi, \texttt{SVC} jauh lebih cepat karena diimplementasikan dalam bahasa C/C++ dan dapat melatih seluruh 21.847 baris train secara langsung, sedangkan implementasi \textit{from scratch} memakai iterasi Python/NumPy yang mengandalkan \textit{stratified subsampling}.
+
+\TODO{Analisis DTL, Logistic Regression, dan SVM (B, C, D).}
 
 \paragraph{Logistic Regression.} Logistic Regression \textit{from scratch} dibandingkan dengan \texttt{LogisticRegression} dari scikit-learn untuk keempat pilihan regularisasi, masing-masing dengan $\lambda$ terbaik ($10^{-4}$). Kedua implementasi diberi fungsi objektif yang sama. Parameter \texttt{C} pada scikit-learn adalah kebalikan kekuatan regularisasi dan dikalikan dengan jumlah loss, bukan rata-ratanya, sehingga Persamaan~\ref{eq:lr-penalti} setara dengan $C=1/(\lambda n)$. Nilai \texttt{l1\_ratio} dibuat sama, dan solver \texttt{saga} dipakai karena mendukung L1 dan Elastic Net. Model tanpa regularisasi memakai $C=\infty$.
 
@@ -629,11 +731,39 @@ Kontur log-loss berbentuk elips dengan satu titik minimum karena log-loss Logist
 
 \subsubsection{Visualisasi SVM}
 % Penanggung jawab: D
-\TODO{Bidang pemisah, margin, dan support vector per kernel.}
+Modul \path{src/svm_visualization.py} menyediakan fungsi \texttt{plot\_svm\_kernels\_2d()} untuk menampilkan area keputusan, bidang pemisah ($f(x)=0$), garis margin ($f(x)=\pm 1$), serta titik \textit{support vector} untuk ketiga kernel (Linear, Polynomial, dan Gaussian) secara berdampingan pada bidang dua dimensi.
+
+Pada percobaan awal dengan reduksi dimensi PCA 2D terhadap 31 fitur, dua komponen utama hanya menangkap sekitar 27\% variansi total sehingga titik kelas batal dan tidak batal saling bertumpuk. Dengan rasio kelas 67,2\% : 32,8\% dan $C=1$, kernel Linear dan Polynomial cenderung memprediksi seluruh area grafik sebagai kelas mayoritas (kelas 0) sehingga garis pemisah tidak muncul di dalam area plot, sementara kernel Gaussian tetap mampu membentuk batas non-linear.
+
+Oleh karena itu, visualisasi akhir menggunakan dua fitur asli yang paling berkorelasi dengan pembatalan melalui parameter \texttt{feature\_indices}, yaitu \texttt{days\_before\_arrival} (korelasi 0,44) dan \texttt{special\_requests} (korelasi $-0{,}26$), dengan nilai regularisasi $C=5{,}0$ pada sampel \textit{stratified} 400 baris. Hasilnya ditunjukkan pada Gambar~\ref{fig:svm-viz}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{svm_decision_boundaries.png}
+    \caption{Bidang pemisah ($f(x)=0$), garis margin ($f(x)=\pm 1$), dan \textit{support vector} SVM pada fitur \texttt{days\_before\_arrival} dan \texttt{special\_requests} untuk kernel Linear, Polynomial, dan Gaussian.}
+    \label{fig:svm-viz}
+\end{figure}
+
+Gambar~\ref{fig:svm-viz} memperlihatkan perbedaan karakteristik geometris ketiga kernel secara jelas: kernel Linear membentuk batas pemisah berupa garis lurus, kernel Polynomial menghasilkan kurva melengkung mengikuti interaksi fitur berderajat tiga, dan kernel Gaussian (RBF) membentuk wilayah keputusan lokal yang paling fleksibel mengikuti kepadatan titik \textit{support vector}.
 
 \subsubsection{Visualisasi Naive Bayes}
 % Penanggung jawab: E
-\TODO{Graf struktur Naive Bayes, jika dikerjakan. Hapus subbagian ini jika tidak.}
+Struktur Bayesian network yang diasumsikan Naive Bayes digambar dengan matplotlib pada bagian Graf Naive Bayes di notebook dan disimpan ke \path{output/figures/naive_bayes_graph.png}. Hasilnya ditunjukkan pada Gambar~\ref{fig:nb-graph}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.75\textwidth]{naive_bayes_graph.png}
+    \caption{Struktur Naive Bayes. Node \texttt{is\_canceled} adalah parent dari setiap fitur. Node biru adalah fitur yang dibagi menjadi bin kuantil train, sedangkan node hijau adalah fitur yang nilainya langsung dipakai sebagai kategori.}
+    \label{fig:nb-graph}
+\end{figure}
+
+Node \texttt{is\_canceled} adalah satu-satunya parent dari 17 node fitur. Node kelas menyimpan peluang prior pada Persamaan~\eqref{eq:nb-prior}, dan setiap panah mewakili satu tabel peluang bersyarat $P(x_j\mid y)$ berukuran $2\times K_j$ yang dihitung dengan Persamaan~\eqref{eq:nb-likelihood}. Dua node berwarna biru, yaitu \texttt{days\_before\_arrival} dan \texttt{nightly\_rate\_idr}, diubah menjadi 20 bin kuantil. Lima belas fitur lainnya memakai nilai aslinya sebagai kategori.
+
+Graf ini tidak memiliki panah antarfitur (hanya ke parent) sesuai dengan asumsi naive, fitur saling independen jika kelasnya diketahui, sehingga likelihood gabungan cukup dihitung sebagai hasil kali 17 tabel satu dimensi:
+\begin{equation}
+    P(x\mid y=c)=\prod_{j=1}^{17}P(x_j\mid y=c).
+    \label{eq:nb-independen}
+\end{equation}
 
 % =====================================================================
 \clearpage
@@ -658,8 +788,8 @@ Kontur log-loss berbentuk elips dengan satu titik minimum karena log-loss Logist
         Neswa Eka Anggara & 13524136 & EDA, pipeline preprocessing, KNN, \textit{cost-sensitive classification}. \\
         \TODO{Nama B} & \TODO{NIM} & Modul evaluasi, Decision Tree Learning (C4.5), visualisasi tree. \\
         Ramadhian Nabil Firdaus Gumay & 13524126 & Logistic Regression, feature selection, dimensionality reduction, kontur log-loss. \\
-        \TODO{Nama D} & \TODO{NIM} & Support Vector Machine, visualisasi SVM. \\
-        \TODO{Nama E} & \TODO{NIM} & Naive Bayes, integrasi notebook, submisi Kaggle, README, laporan. \\
+        Jonathan Alveraldo Bangun & 13524120 & Support Vector Machine, visualisasi SVM. \\
+        Muhammad Jordan Ferimeison & 13524047 & Naive Bayes, integrasi notebook, submisi Kaggle, README, laporan. \\
         \bottomrule
     \end{tabularx}
     \caption{Pembagian tugas anggota kelompok}
